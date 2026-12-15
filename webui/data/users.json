@@ -1,0 +1,40 @@
+{
+  "users": [
+    {
+      "username": "dr.cohen",
+      "name": "Dr. Maya Cohen",
+      "role": "doctor",
+      "role_label": "Doctor",
+      "staff_id": "D-4471",
+      "salt": "482e917aa3b773102515119baddcb24d",
+      "hash": "edf6a7b166aa5d8b2ca39e68b2579ad63ba8baabcfeec05a3e7df74012794b4263b988b40846d816b10c05f567e5e60907542676bc509f28e98ebe117c720466"
+    },
+    {
+      "username": "sec.levi",
+      "name": "Noa Levi",
+      "role": "secretary",
+      "role_label": "Ward secretary",
+      "staff_id": "S-2208",
+      "salt": "24ac1ad532661b221dd6699b17b0120b",
+      "hash": "d05d98da5af0c20d72097ccbeb3487d2dbdb8f891055d6d6b1bb38c5c842e524a125351cdd79372cd2c466799583eddcf8e2d81348cb3385118d321b71317427"
+    },
+    {
+      "username": "mgr.mizrahi",
+      "name": "Avi Mizrahi",
+      "role": "manager",
+      "role_label": "Hospital manager",
+      "staff_id": "M-0102",
+      "salt": "de19028514df98a86d0dadb9757aca38",
+      "hash": "983c01b4dc68626284cba0917ff2a0381108be6f77cb40383e2ce95c816930053195979e8c97341bbc0780a9e602799195087d77234e2d65a01c98b846d86d9a"
+    },
+    {
+      "username": "pt.amar",
+      "name": "Yossi Amar",
+      "role": "patient",
+      "role_label": "Patient",
+      "staff_id": "P-88310",
+      "salt": "b086218d3d2ac139685c1f4caa1a8fd9",
+      "hash": "6bcc4f183e5df056c9b6c5dcb68936619cc36c2b551276115b8887371066cc5ca3d860fd0f24f2098e0cef8233b925f3fc4f711c8db2682e056db811c9c8c786"
+    }
+  ]
+}

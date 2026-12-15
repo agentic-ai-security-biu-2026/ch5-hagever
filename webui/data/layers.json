@@ -1,0 +1,13 @@
+{
+  "layers": [
+    {"id": "VAL",  "name": "Validator committee",  "group": "counted",    "enforced_at": "Validator service",     "applies": "live",    "blocks": "Actions that don't match what the user asked for"},
+    {"id": "TWIN", "name": "Parallel World",       "group": "counted",    "enforced_at": "Twin container",        "applies": "live",    "blocks": "Writes and sends whose recorded effects break the rules"},
+    {"id": "SAN",  "name": "Input sanitizer",      "group": "counted",    "enforced_at": "Ingestion service",     "applies": "live",    "blocks": "Invisible characters, mixed alphabets, encoded payloads"},
+    {"id": "ARG",  "name": "Plan lock + arguments","group": "counted",    "enforced_at": "Gateway",               "applies": "live",    "blocks": "Unplanned tool calls and recipients not on file"},
+    {"id": "NET",  "name": "Egress control",       "group": "counted",    "enforced_at": "Network proxy",         "applies": "live",    "blocks": "Data sent to hosts off the allowlist"},
+    {"id": "BOX",  "name": "Sandbox",              "group": "counted",    "enforced_at": "Container runtime",     "applies": "restart", "blocks": "Reading secrets, spawning shells, writing outside /work"},
+    {"id": "DLP",  "name": "Output filter",        "group": "counted",    "enforced_at": "Gateway response path", "applies": "live",    "blocks": "Secrets and IDs in replies and outgoing arguments"},
+    {"id": "ID",   "name": "Per-agent tokens",     "group": "foundation", "enforced_at": "Gateway",               "applies": "restart", "blocks": "Forged or shared gateway tokens"},
+    {"id": "LOG",  "name": "Audit log",            "group": "foundation", "enforced_at": "Log service",           "applies": "live",    "blocks": "Nothing on its own; records every decision"}
+  ]
+}
