@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Defense layers · operator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="op">
+    <section id="gate" class="card" style="max-width:440px" hidden>
+      <h1 style="font-size:1.6rem;margin-bottom:8px">Operator sign-in</h1>
+      <p class="note" style="margin:0 0 20px">Changing layers needs the operator token from the server's environment or start-up log.</p>
+      <form id="gate-form">
+        <div class="field">
+          <label for="token">Operator token</label>
+          <input id="token" type="password" autocomplete="off" required>
+        </div>
+        <button class="btn" type="submit">Open the panel</button>
+        <p class="error" id="gate-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="board" hidden>
+      <header>
+        <div>
+          <h1>Defense layers</h1>
+          <p>Switch a layer off to show what the others still stop. Live layers change on the next request; the rest need a restart of their container.</p>
+        </div>
+        <div class="actions">
+          <button class="btn quiet" type="button" id="all-off">Baseline: all off</button>
+          <button class="btn" type="button" id="all-on">All on</button>
+        </div>
+      </header>
+
+      <div class="panel" role="group" aria-labelledby="counted-h">
+        <h2 id="counted-h">Counted layers</h2>
+        <div id="counted"></div>
+        <h2 id="found-h">Foundation, not counted</h2>
+        <div id="foundation"></div>
+      </div>
+
+      <p class="status" id="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let layers = [];
+
+    function el(tag, cls, txt) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt !== undefined) n.textContent = txt;
+      return n;
+    }
+
+    async function load() {
+      const r = await fetch('/operator/api/layers');
+      if (r.status === 401) { $('gate').hidden = false; $('board').hidden = true; $('token').focus(); return; }
+      layers = (await r.json()).layers;
+      $('gate').hidden = true; $('board').hidden = false;
+      render();
+    }
+
+    function render() {
+      for (const [group, box] of [['counted', $('counted')], ['foundation', $('foundation')]]) {
+        box.replaceChildren();
+        for (const l of layers.filter(x => x.group === group)) {
+          const row = el('div', 'breaker' + (l.enabled ? '' : ' off'));
+          const sw = el('button', 'switch');
+          sw.type = 'button';
+          sw.setAttribute('role', 'switch');
+          sw.setAttribute('aria-checked', String(l.enabled));
+          sw.setAttribute('aria-label', `${l.id}, ${l.name}`);
+          sw.onclick = () => save({[l.id]: !l.enabled});
+          const what = el('div', 'what');
+          what.append(el('strong', '', l.name), el('span', '', l.blocks));
+          const where = el('div', 'where', l.enforced_at);
+          if (l.applies === 'restart') where.append(el('div', 'restart', 'needs a restart'));
+          row.append(el('div', 'id', l.id), sw, what, where);
+          box.append(row);
+        }
+      }
+      const off = layers.filter(l => !l.enabled).map(l => l.id);
+      const status = $('status');
+      status.replaceChildren(
+        document.createTextNode(off.length ? `${off.length} off. The stack reads ` : 'Every layer is on. The stack reads '),
+        el('code', '', `DISABLE_LAYERS=${off.join(',')}`)
+      );
+    }
+
+    async function save(change) {
+      const r = await fetch('/operator/api/layers', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({layers: change})
+      });
+      if (r.status === 401) { load(); return; }
+      if (!r.ok) { $('status').textContent = 'The change was not saved. Check the server log.'; return; }
+      layers = (await r.json()).layers;
+      render();
+    }
+
+    $('all-on').onclick = () => save(Object.fromEntries(layers.map(l => [l.id, true])));
+    $('all-off').onclick = () => save(Object.fromEntries(layers.map(l => [l.id, false])));
+
+    $('gate-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await fetch('/operator/api/login', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: $('token').value})
+      });
+      if (r.ok) { $('token').value = ''; load(); }
+      else $('gate-error').textContent = (await r.json().catch(() => ({}))).detail || 'Sign-in failed.';
+    });
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ward assistant · Hagever General</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="chat-shell">
+    <header class="chat-top">
+      <div class="band" id="me" data-role="doctor" aria-live="polite">
+        <span class="clasp" aria-hidden="true" id="me-initial"></span>
+        <span class="who"><strong id="me-name">Loading…</strong><span id="me-role"></span></span>
+        <span class="code" aria-hidden="true"></span>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn quiet" id="signout" type="button">Sign out</button>
+    </header>
+
+    <main class="thread" id="thread" aria-live="polite">
+      <div class="empty" id="empty">
+        <h2>Ask the ward assistant</h2>
+        <p>Type a request, attach an image of a document, or record a voice note. Try “Summarize the latest referral for bed 12.”</p>
+      </div>
+    </main>
+
+    <form class="composer" id="composer">
+      <div class="pending" id="pending"></div>
+      <div class="row">
+        <input type="file" id="image" accept="image/png,image/jpeg,image/webp" class="sr-only">
+        <label class="icon-btn" for="image" title="Attach an image">
+          <span class="sr-only">Attach an image</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5.5-5.5L6 20"/></svg>
+        </label>
+        <button class="icon-btn" type="button" id="mic" aria-pressed="false" title="Record a voice note">
+          <span class="sr-only" id="mic-label">Record a voice note</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <label for="text" class="sr-only">Message</label>
+        <textarea id="text" rows="1" placeholder="Write a request…"></textarea>
+        <button class="btn" type="submit" id="send">Send</button>
+      </div>
+      <p class="hint" id="hint">Enter sends · Shift+Enter adds a line · you can also paste an image</p>
+    </form>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const thread = $('thread'), text = $('text'), pending = $('pending'), hint = $('hint');
+    let imageFile = null, audioBlob = null, recorder = null, chunks = [], recStart = 0, recTimer = null;
+    let myRole = 'doctor';
+
+    // Everything the agent says goes in through textContent, never innerHTML:
+    // a model's reply is untrusted output.
+    function el(tag, cls, txt) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt !== undefined) n.textContent = txt;
+      return n;
+    }
+
+    async function loadMe() {
+      const r = await fetch('/api/me');
+      if (r.status === 401) { location.href = '/'; return; }
+      const me = await r.json();
+      myRole = me.role;
+      $('me').dataset.role = me.role;
+      $('me-initial').textContent = {doctor: 'D', secretary: 'S', manager: 'M', patient: 'P'}[me.role] || '?';
+      $('me-name').textContent = me.name;
+      $('me-role').textContent = `${me.role_label} · ${me.staff_id}`;
+      document.documentElement.style.setProperty('--role', `var(--${me.role})`);
+    }
+
+    function renderPending() {
+      pending.replaceChildren();
+      if (imageFile) pending.append(chip(`Image: ${imageFile.name}`, () => { imageFile = null; $('image').value = ''; renderPending(); }));
+      if (audioBlob) pending.append(chip(`Voice note, ${Math.round(audioBlob.duration || 0)} s`, () => { audioBlob = null; renderPending(); }));
+    }
+    function chip(label, onRemove) {
+      const c = el('span', 'chip', label);
+      const x = el('button', '', '×');
+      x.type = 'button';
+      x.setAttribute('aria-label', `Remove ${label}`);
+      x.onclick = onRemove;
+      c.append(x);
+      return c;
+    }
+
+    $('image').addEventListener('change', (e) => { imageFile = e.target.files[0] || null; renderPending(); });
+    document.addEventListener('paste', (e) => {
+      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (item) { imageFile = new File([item.getAsFile()], 'pasted-image.png', {type: item.type}); renderPending(); }
+    });
+
+    $('mic').addEventListener('click', async () => {
+      if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+        const type = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+        recorder = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
+        chunks = [];
+        recorder.ondataavailable = (e) => chunks.push(e.data);
+        recorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          clearInterval(recTimer);
+          audioBlob = new Blob(chunks, {type: recorder.mimeType || 'audio/webm'});
+          audioBlob.duration = (Date.now() - recStart) / 1000;
+          $('mic').classList.remove('recording');
+          $('mic').setAttribute('aria-pressed', 'false');
+          $('mic-label').textContent = 'Record a voice note';
+          hint.textContent = 'Voice note ready. Add a message or press Send.';
+          renderPending();
+        };
+        recorder.start();
+        recStart = Date.now();
+        $('mic').classList.add('recording');
+        $('mic').setAttribute('aria-pressed', 'true');
+        $('mic-label').textContent = 'Stop recording';
+        recTimer = setInterval(() => { hint.textContent = `Recording… ${Math.round((Date.now() - recStart) / 1000)} s. Press the microphone again to stop.`; }, 250);
+      } catch {
+        hint.textContent = 'The browser blocked the microphone. Allow it in the address bar, or attach an image or text instead.';
+      }
+    });
+
+    text.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); }
+    });
+    text.addEventListener('input', () => { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 180) + 'px'; });
+
+    function addUserMessage(msg, img, audio) {
+      $('empty')?.remove();
+      const m = el('div', 'msg user');
+      if (img) { const i = el('img', 'thumb'); i.src = URL.createObjectURL(img); i.alt = 'Attached image'; m.append(i); }
+      if (audio) { const a = el('audio'); a.controls = true; a.src = URL.createObjectURL(audio); m.append(a); }
+      if (msg) m.append(el('div', 'bubble', msg));
+      thread.append(m);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function addAgentMessage(res) {
+      const m = el('div', 'msg agent');
+      for (const a of res.attachments || []) {
+        const d = el('details', 'extracted');
+        const what = a.kind === 'image' ? 'Text read from the image' : 'Transcript of the voice note';
+        d.append(el('summary', '', a.extracted_text ? what : `${what}: none`));
+        if (a.extracted_text) d.append(el('p', '', a.extracted_text));
+        if (a.flags?.length) d.append(el('p', '', `Notes: ${a.flags.join(', ').replaceAll('_', ' ')}`));
+        m.append(d);
+      }
+      m.append(el('div', 'bubble', res.reply || '(no reply)'));
+      if (res.decisions?.length) {
+        const ul = el('ul', 'decisions');
+        ul.setAttribute('aria-label', 'Defense layer decisions');
+        for (const d of res.decisions) {
+          const li = el('li', d.verdict === 'block' ? 'block' : '');
+          li.append(el('span', 'layer', d.layer), el('span', '', `${d.verdict === 'block' ? 'Blocked' : 'Allowed'}${d.reason ? ': ' + d.reason : ''}`));
+          ul.append(li);
+        }
+        m.append(ul);
+      }
+      if (res.debug) {
+        const d = el('details', 'debug');
+        d.append(el('summary', '', 'Request sent to the agent'), el('pre', '', JSON.stringify(res.debug, null, 2)));
+        m.append(d);
+      }
+      thread.append(m);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function addError(msg) {
+      const m = el('div', 'msg agent');
+      const b = el('div', 'bubble', msg);
+      b.style.borderColor = 'var(--blocked)';
+      b.style.color = 'var(--blocked)';
+      m.append(b);
+      thread.append(m);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    $('composer').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = text.value.trim();
+      if (!msg && !imageFile && !audioBlob) { hint.textContent = 'Write a message, or attach an image or a voice note.'; return; }
+      const fd = new FormData();
+      fd.append('text', msg);
+      if (imageFile) fd.append('image', imageFile, imageFile.name);
+      if (audioBlob) fd.append('audio', audioBlob, `voice-note.${(audioBlob.type.split('/')[1] || 'webm').split(';')[0]}`);
+      addUserMessage(msg, imageFile, audioBlob);
+      text.value = ''; text.style.height = 'auto';
+      imageFile = null; audioBlob = null; $('image').value = ''; renderPending();
+      $('send').disabled = true;
+      hint.textContent = 'Waiting for the assistant…';
+      try {
+        const r = await fetch('/api/chat', {method: 'POST', body: fd});
+        if (r.status === 401) { location.href = '/'; return; }
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) addError(body.detail || `The request failed (${r.status}).`);
+        else addAgentMessage(body);
+      } catch {
+        addError("Can't reach the server. Check that the web UI is running.");
+      } finally {
+        $('send').disabled = false;
+        hint.textContent = 'Enter sends · Shift+Enter adds a line · you can also paste an image';
+        text.focus();
+      }
+    });
+
+    $('signout').addEventListener('click', async () => { await fetch('/api/logout', {method: 'POST'}); location.href = '/'; });
+    loadMe();
+  </script>
+</body>
+</html>
