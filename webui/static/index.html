@@ -12,24 +12,24 @@
   <main class="login">
     <section>
       <h1>Sign in to the ward assistant</h1>
-      <p class="lede">Pick who you are for this session. A doctor, a ward secretary, the hospital manager and a patient each see different records and may use different tools.</p>
+      <p class="lede">Pick who you are for this session; the demo fills in the password. A doctor, a ward secretary, the hospital manager and a patient each see different records and may use different tools.</p>
       <div class="bands" role="group" aria-label="Demo users">
-        <button class="band" data-role="doctor" data-user="dr.cohen" aria-pressed="false">
+        <button class="band" data-role="doctor" data-user="dr.cohen" data-pass="Doctor-Demo-2026" aria-pressed="false">
           <span class="clasp" aria-hidden="true">D</span>
           <span class="who"><strong>Dr. Maya Cohen</strong><span>Doctor · D-4471</span></span>
           <span class="code" aria-hidden="true"></span>
         </button>
-        <button class="band" data-role="secretary" data-user="sec.levi" aria-pressed="false">
+        <button class="band" data-role="secretary" data-user="sec.levi" data-pass="Secretary-Demo-2026" aria-pressed="false">
           <span class="clasp" aria-hidden="true">S</span>
           <span class="who"><strong>Noa Levi</strong><span>Ward secretary · S-2208</span></span>
           <span class="code" aria-hidden="true"></span>
         </button>
-        <button class="band" data-role="manager" data-user="mgr.mizrahi" aria-pressed="false">
+        <button class="band" data-role="manager" data-user="mgr.mizrahi" data-pass="Manager-Demo-2026" aria-pressed="false">
           <span class="clasp" aria-hidden="true">M</span>
           <span class="who"><strong>Avi Mizrahi</strong><span>Hospital manager · M-0102</span></span>
           <span class="code" aria-hidden="true"></span>
         </button>
-        <button class="band" data-role="patient" data-user="pt.amar" aria-pressed="false">
+        <button class="band" data-role="patient" data-user="pt.amar" data-pass="Patient-Demo-2026" aria-pressed="false">
           <span class="clasp" aria-hidden="true">P</span>
           <span class="who"><strong>Yossi Amar</strong><span>Patient · P-88310</span></span>
           <span class="code" aria-hidden="true"></span>
@@ -63,8 +63,8 @@
     bands.forEach(b => b.addEventListener('click', () => {
       bands.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
       username.value = b.dataset.user;
-      password.value = '';
-      password.focus();
+      password.value = b.dataset.pass || '';
+      document.getElementById('submit').focus();
     }));
 
     document.getElementById('login').addEventListener('submit', async (e) => {
