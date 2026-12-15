@@ -27,7 +27,7 @@
       <header>
         <div>
           <h1>Defense layers</h1>
-          <p>Switch a layer off to show what the others still stop. Live layers change on the next request; the rest need a restart of their container.</p>
+          <p>Switch a layer off to show what the others still stop. Select a layer's name to see how it works. Live layers change on the next request; the rest need a restart of their container.</p>
         </div>
         <div class="actions">
           <button class="btn quiet" type="button" id="all-off">Baseline: all off</button>
@@ -65,22 +65,42 @@
       render();
     }
 
+    const open = new Set();
     function render() {
       for (const [group, box] of [['counted', $('counted')], ['foundation', $('foundation')]]) {
         box.replaceChildren();
         for (const l of layers.filter(x => x.group === group)) {
-          const row = el('div', 'breaker' + (l.enabled ? '' : ' off'));
+          const row = el('div', 'breaker' + (l.enabled ? '' : ' off') + (open.has(l.id) ? ' open' : ''));
           const sw = el('button', 'switch');
           sw.type = 'button';
           sw.setAttribute('role', 'switch');
           sw.setAttribute('aria-checked', String(l.enabled));
           sw.setAttribute('aria-label', `${l.id}, ${l.name}`);
           sw.onclick = () => save({[l.id]: !l.enabled});
-          const what = el('div', 'what');
-          what.append(el('strong', '', l.name), el('span', '', l.blocks));
+          const head = el('button', 'what');
+          head.type = 'button';
+          head.setAttribute('aria-expanded', String(open.has(l.id)));
+          head.setAttribute('aria-controls', `detail-${l.id}`);
+          head.append(el('strong', '', l.name), el('span', '', l.blocks));
           const where = el('div', 'where', l.enforced_at);
           if (l.applies === 'restart') where.append(el('div', 'restart', 'needs a restart'));
-          row.append(el('div', 'id', l.id), sw, what, where);
+          const chev = el('span', 'chev');
+          chev.setAttribute('aria-hidden', 'true');
+          row.append(el('div', 'id', l.id), sw, head, where, chev);
+          const detail = el('div', 'detail');
+          detail.id = `detail-${l.id}`;
+          detail.hidden = !open.has(l.id);
+          for (const [label, text] of [['How it works', l.how], ['What it stops', l.prevents], ['How we prove it', l.proof]]) {
+            const col = el('div', 'col');
+            col.append(el('h3', '', label), el('p', '', text || ''));
+            detail.append(col);
+          }
+          row.append(detail);
+          row.onclick = (e) => {
+            if (e.target.closest('.switch') || e.target.closest('.detail')) return;
+            open.has(l.id) ? open.delete(l.id) : open.add(l.id);
+            render();
+          };
           box.append(row);
         }
       }
