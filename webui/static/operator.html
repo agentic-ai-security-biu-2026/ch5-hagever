@@ -98,7 +98,9 @@
           row.append(detail);
           row.onclick = (e) => {
             if (e.target.closest('.switch') || e.target.closest('.detail')) return;
-            open.has(l.id) ? open.delete(l.id) : open.add(l.id);
+            const wasOpen = open.has(l.id);
+            open.clear();
+            if (!wasOpen) open.add(l.id);
             render();
           };
           box.append(row);
