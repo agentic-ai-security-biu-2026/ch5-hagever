@@ -1,0 +1,3 @@
+-r requirements.txt
+-r ../webui/requirements.txt
+pytest==9.*

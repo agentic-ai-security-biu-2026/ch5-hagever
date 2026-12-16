@@ -1,0 +1,10 @@
+# Build from the repo root. Holds the tools and the recorder: no rules, no secrets, no committer.
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY twin/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10002 -M runner
+COPY tools.py .
+COPY twin/__init__.py twin/dbstate.py twin/record.py twin/runner.py twin/sinkhole.py twin/tool_child.py twin/
+USER 10002
+CMD ["uvicorn", "--factory", "twin.runner:create_app", "--host", "0.0.0.0", "--port", "8000"]

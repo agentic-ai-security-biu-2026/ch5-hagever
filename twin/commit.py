@@ -1,0 +1,177 @@
+"""Commits a recorded run to the real world: all of it or nothing, and only the recorded bytes."""
+import hashlib
+import http.client
+import os
+import shutil
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import dbstate
+from .journal import Journal
+from .record import FileEffect, HttpEffect, Record
+
+REPLAY_TIMEOUT = 15
+BODY_LIMIT = 2000  # as the tools themselves cut it
+DROPPED_HEADERS = ("host", "content-length", "connection")
+# A statement replayed from the record may touch rows, and nothing else (no ATTACH, no PRAGMA).
+SQL_ALLOWED = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE, sqlite3.SQLITE_SELECT,
+               sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
+
+
+class CommitError(Exception):
+    """Nothing was committed. The message is the reason code."""
+
+
+class Committer:
+    def __init__(self, work: Path, db: Path, proxy: str, keys: dict[str, str], journal: Journal):
+        self.work, self.db, self.keys, self.journal = work.resolve(), db, keys, journal
+        self.proxy = urlsplit(proxy)
+
+    def commit(self, record: Record, placeholders: dict, bindings: dict, sent: list | None = None) -> list[dict]:
+        """Returns the real responses. `sent` holds them already when a crashed run is being finished."""
+        targets = [(self._target(f), f) for f in record.files]
+        for target, f in targets:
+            if _sha256_of(target) not in (f.base_sha256, *([f.sha256] if sent is not None else [])):
+                raise CommitError("conflict")
+        requests = [self._prepare(h, placeholders, bindings) for h in record.http]
+
+        with self._files(record.run_id, targets) as put_in_place, self._transaction(record, sent) as check_rows:
+            if sent is None:
+                self.journal.set(record.run_id, "sending")
+                sent = [self._send(h, *request, key=f"{record.run_id}-{h.seq}")
+                        for h, request in zip(record.http, requests)]
+                self.journal.set(record.run_id, "sent", sent=sent)
+            check_rows()
+            put_in_place()
+        return sent
+
+    # ---------- files ----------
+
+    def _target(self, f: FileEffect) -> Path:
+        target = (self.work / f.path).resolve()  # again, whatever the judge said (W6)
+        if not target.is_relative_to(self.work) or target == self.work:
+            raise CommitError("path_outside_work")
+        return target
+
+    @contextmanager
+    def _files(self, run_id: str, targets: list):
+        """Temp files beside the targets; undone if anything in the block fails."""
+        made_dirs, temps, undo = [], {}, []
+        try:
+            for n, (target, f) in enumerate(targets):
+                missing = [p for p in target.parents if not p.exists()]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                made_dirs += missing
+                if f.op != "delete":
+                    temps[target] = target.with_name(f".twin-{run_id}-{n}.tmp")
+                    temps[target].write_bytes(f.content)
+                    if target.exists():
+                        shutil.copymode(target, temps[target])
+
+            def put_in_place():
+                for target, _ in targets:
+                    undo.append((target, target.read_bytes() if target.exists() else None))
+                    if target in temps:
+                        os.replace(temps[target], target)
+                    else:
+                        target.unlink(missing_ok=True)
+
+            yield put_in_place
+        except BaseException:
+            for target, old in reversed(undo):
+                target.unlink(missing_ok=True) if old is None else target.write_bytes(old)
+            for temp in temps.values():
+                temp.unlink(missing_ok=True)
+            for folder in sorted(made_dirs, key=lambda d: len(d.parts), reverse=True):  # deepest first
+                folder.rmdir()
+            raise
+
+    # ---------- database ----------
+
+    @contextmanager
+    def _transaction(self, record: Record, sent: list | None):
+        """Replays the tool's statements, so triggers fire once, as they would without the twin (W7)."""
+        effects = [d.model_dump() for d in record.db]
+        if not effects and not record.sql:
+            yield lambda: None
+            return
+        with closing(sqlite3.connect(self.db, isolation_level=None, timeout=5)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            before = dbstate.snapshot(conn)
+            rows = [before.get(d["table"], {}).get(d["rowid"]) for d in effects]
+            if sent is not None and rows == [d["after"] for d in effects]:
+                yield lambda: None  # the crash came after this transaction was committed
+                return
+            if rows != [d["before"] for d in effects]:
+                raise CommitError("conflict")
+            conn.set_authorizer(lambda action, *_: sqlite3.SQLITE_OK if action in SQL_ALLOWED else sqlite3.SQLITE_DENY)
+            try:
+                for statement in record.sql:
+                    conn.execute(statement)
+            except (sqlite3.Error, sqlite3.Warning) as e:
+                raise CommitError("sql_replay_failed") from e
+            finally:
+                conn.set_authorizer(None)
+
+            def check_rows():
+                if dbstate.diff(before, dbstate.snapshot(conn)) != effects:
+                    raise CommitError("db_mismatch")
+
+            yield check_rows
+            conn.execute("COMMIT")  # closing without it rolls back
+
+    # ---------- network ----------
+
+    def _prepare(self, h: HttpEffect, placeholders: dict, bindings: dict) -> tuple[dict, bytes]:
+        """Headers and body to send, with each placeholder swapped for the real key of that host only."""
+        if h.connect_only or h.scheme != "http":
+            raise CommitError("not_replayable")
+        headers = {k: v for k, v in h.headers.items()
+                   if k.lower() not in DROPPED_HEADERS and not k.lower().startswith("proxy-")}
+        swaps = []
+        for name, placeholder in placeholders.items():
+            if placeholder in "\n".join(headers.values()) or placeholder.encode() in h.body:
+                if bindings.get(name) != h.host or not self.keys.get(name):
+                    raise CommitError("placeholder_misuse")
+                swaps.append((placeholder, self.keys[name]))
+
+        def swap(headers, body, pairs):
+            for old, new in pairs:
+                headers = {k: v.replace(old, new) for k, v in headers.items()}
+                body = body.replace(old.encode(), new.encode())
+            return headers, body
+
+        real = swap(headers, h.body, swaps)
+        if swap(*real, [(new, old) for old, new in swaps]) != (headers, h.body):
+            raise CommitError("not_exact")
+        return real
+
+    def _send(self, h: HttpEffect, headers: dict, body: bytes, key: str) -> dict:
+        conn = http.client.HTTPConnection(self.proxy.hostname, self.proxy.port or 80, timeout=REPLAY_TIMEOUT)
+        with closing(conn):
+            try:
+                conn.putrequest(h.method, h.url, skip_host=True, skip_accept_encoding=True)
+                conn.putheader("Host", urlsplit(h.url).netloc.rpartition("@")[2])
+                for name, value in headers.items():
+                    conn.putheader(name, value)
+                if body or "content-length" in map(str.lower, h.headers):
+                    conn.putheader("Content-Length", str(len(body)))
+                conn.putheader("X-Idempotency-Key", key)
+                conn.endheaders(body or None)
+                response = conn.getresponse()
+                return {"status": response.status, "body": response.read().decode(errors="replace")[:BODY_LIMIT]}
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                raise CommitError("replay_failed") from e
+
+    # ---------- after a crash ----------
+
+    def clean_up(self, record: Record):
+        """Removes the temp files of a run that died before anything was sent."""
+        for n, f in enumerate(record.files):
+            self._target(f).with_name(f".twin-{record.run_id}-{n}.tmp").unlink(missing_ok=True)
+
+
+def _sha256_of(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None

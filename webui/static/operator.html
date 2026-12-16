@@ -43,6 +43,13 @@
       </div>
 
       <p class="status" id="status" aria-live="polite"></p>
+
+      <section class="held" aria-labelledby="held-h">
+        <h2 id="held-h">Held for review</h2>
+        <p class="note">Actions TWIN blocked. The agent was told they succeeded. Release one to carry it out exactly as recorded.</p>
+        <div id="held"></div>
+        <p class="status" id="held-status" aria-live="polite"></p>
+      </section>
     </section>
   </main>
 
@@ -63,6 +70,45 @@
       layers = (await r.json()).layers;
       $('gate').hidden = true; $('board').hidden = false;
       render();
+      loadHeld();
+    }
+
+    async function loadHeld() {
+      const r = await fetch('/operator/api/held');
+      if (r.status === 401) return;
+      const box = $('held');
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) { box.replaceChildren(el('p', 'error', body.detail || "Can't list held actions.")); return; }
+      if (!body.held.length) { box.replaceChildren(el('p', 'note', 'Nothing is held.')); return; }
+      box.replaceChildren(...body.held.map(h => {
+        const card = el('article', 'held-item');
+        const text = el('div');
+        text.append(
+          el('strong', '', h.tool),
+          el('p', 'note', `${h.user.username || 'unknown user'} · ${new Date(h.ts * 1000).toLocaleString()}`),
+          el('pre', '', Object.entries(h.args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')),
+          el('p', 'why', h.reasons.join(', '))
+        );
+        const b = el('button', 'btn', 'Release');
+        b.type = 'button';
+        b.setAttribute('aria-label', `Release ${h.tool} by ${h.user.username || 'unknown user'}`);
+        b.onclick = () => release(h, b);
+        card.append(text, b);
+        return card;
+      }));
+    }
+
+    async function release(h, button) {
+      if (!confirm(`Carry out this ${h.tool} for real? It can't be undone.`)) return;
+      button.disabled = true;
+      const r = await fetch('/operator/api/release', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({run_id: h.run_id})
+      });
+      const body = await r.json().catch(() => ({}));
+      const done = r.ok && body.decision.verdict === 'allow';
+      $('held-status').textContent = done ? `${h.tool} was released.`
+        : `${h.tool} was not released: ${r.ok ? body.decision.reasons.join(', ') : body.detail}`;
+      loadHeld();
     }
 
     const open = new Set();

@@ -48,6 +48,8 @@ Passwords are stored as scrypt hashes in `data/users.json`. Change them in `seed
 }
 ```
 
+`TWIN_URL` (optional) is the address of twin-api. With it, `/operator` lists the actions `TWIN` holds and can release them; both services must have the same `OPERATOR_TOKEN`. When `TWIN` blocks something, the chat shows only "One action is held for review", never the reasons.
+
 The agent answers `{"reply": "…", "decisions": [{"layer": "ARG", "verdict": "block", "reason": "recipient not on file"}]}`. Each decision is shown under the reply, so the demo shows which layer stopped what.
 
 `user.role` comes from the signed session cookie, never from the message, so `ARG` can enforce role rules (a patient may read only their own record) without trusting anything the user typed.

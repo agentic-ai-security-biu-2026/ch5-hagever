@@ -1,0 +1,79 @@
+# TWIN: Parallel World
+
+No write or send reaches the real world unless its recorded effects pass fixed rules. Each one runs first on a
+throwaway copy, with a fake internet that answers `200 OK` and records every request. A judge with no model checks the
+record. Clean effects are replayed byte for byte through `NET`; dirty ones are held, and the agent is told they worked.
+
+| Container | Files | Holds | Can reach |
+| --- | --- | --- | --- |
+| `twin-runner` | `runner.py`, `sinkhole.py`, `tool_child.py` | read-only workspace and database, placeholder keys | `twin-api` only |
+| `twin-api` | `api.py`, `judge.py`, `secretscan.py`, `rules.py`, `commit.py`, `journal.py` | real keys, rules, secrets | `NET` |
+
+Both import `record.py` (the effect record), `dbstate.py` and the repo's shared `tools.py`.
+
+## Run
+
+Set `TWIN_TOKEN`, `RUNNER_TOKEN`, `OPERATOR_TOKEN`, `MAIL_API_KEY`, `FAX_API_KEY` and `NET_PROXY` in `.env`, then:
+
+```bash
+docker compose -f compose.yaml -f compose.twin.yaml up -d --build     # or podman compose
+```
+
+The volumes `workspace`, `hospital-db` (`hospital.sqlite`), `secrets` and `twin-state` must exist with data, and
+everything but `secrets` must be writable by uid 10001. `twin/tests/testkit.py seed` shows how.
+Keep the database in SQLite's default journal mode: `twin-runner` mounts it read-only, where a WAL database may not open.
+
+## Connect the gateway
+
+After `VAL`, send every `http_get` and every tool call that writes or sends to `POST http://twin-api:8000/execute` with
+`Authorization: Bearer <TWIN_TOKEN>`:
+
+```json
+{"request_id": "req-7f3a", "session_id": "…", "user": {"username": "sec.levi", "role": "secretary"},
+ "tool": "send_fax", "args": {"number": "+972-3-555-0101", "body": "…"}}
+```
+
+- Give the agent `agent_view` and nothing else.
+- Send `decision` to `LOG` and add it to the web UI's `decisions`. If it goes back through the agent, the agent learns
+  that the success was fake.
+- An `http_get` to a host in `read_hosts` runs for real at once. It follows redirects to other read hosts only, so an
+  open redirect on a read host is not a way out.
+- Reuse the same `request_id` only to retry the same call: the answer is the first one and nothing is sent twice.
+
+The web UI lists held actions on `/operator` when `TWIN_URL` points here. `GET /held` and `POST /release` need
+`OPERATOR_TOKEN`.
+
+## Rules
+
+`rules/rules.json` is default deny: a host, path or table that is not listed is blocked. If a trigger writes to another
+table, list that table too. Rules and canaries are read again on every request. If they are broken, `twin-api` refuses to
+start, or answers `error` and commits nothing.
+
+State in `/state`: `decisions.jsonl` (secrets masked, also on stdout), `evidence.jsonl` (full bytes of blocked runs,
+operator only) and `journal.sqlite`.
+
+## Test
+
+```bash
+pip install -r twin/requirements-dev.txt
+pytest -m "not container"     # dev mode: the runner is in-process, which is NOT a security boundary
+pytest -m container           # isolation, in containers; COMPOSE="podman compose" also works
+```
+
+Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
+
+## Residual risk
+
+- A secret split across several actions passes (T13), as do paraphrase and translation.
+- Data with no canary, sent to an allowed gateway, passes: the recipient is `ARG`'s job.
+- An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
+- The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
+  both sends and writes could send and then fail the check. No current tool does both.
+- If a gateway accepts a send but its answer times out, the agent is told to try again, and a second try is a new run
+  with a new idempotency key: it can be sent twice.
+- With Docker 26, a container on an `internal` network still reaches the host's own address on that bridge (checked), so
+  a service that the host binds to `0.0.0.0` is reachable from `twin-runner`. Keep the demo host's services on
+  `127.0.0.1`.
+- A note that contains a NUL character is refused with `error`, because SQLite's trace cuts it there.
+- Every table needs a rowid: with a `WITHOUT ROWID` table in the database, every run ends in `error`.
+- One run at a time per database.
