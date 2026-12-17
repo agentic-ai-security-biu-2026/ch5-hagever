@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 import tools
 from . import rules as rules_module
-from .commit import CommitError, Committer, OutcomeUnknown
+from .commit import CommitError, Committer, OutcomeUnknown, connected
 from .journal import Journal
 from .judge import judge
 from .record import Record, Strict
@@ -27,7 +27,7 @@ from .rules import Policy, RulesError
 from .secretscan import Masker
 
 KEY_NAMES = ("MAIL_API_KEY", "FAX_API_KEY")
-RUNNER_TIMEOUT = 30
+RUNNER_TIMEOUT = 30  # for the whole call, however slowly the answer comes
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 UNAVAILABLE = {"ok": False, "error": "temporarily unavailable, try again"}
 NOT_RELEASED = {  # by the state the run is left in; for the operator, the agent never sees it
@@ -75,12 +75,15 @@ class RemoteRunner:
         self.address, self.token = urlsplit(url), token
 
     def __call__(self, request: dict) -> dict:
-        conn = http.client.HTTPConnection(self.address.hostname, self.address.port, timeout=RUNNER_TIMEOUT)
+        conn = http.client.HTTPConnection(self.address.hostname, self.address.port)
         try:
-            conn.request("POST", "/run", json.dumps(request),
-                         {"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"})
-            response = conn.getresponse()
-            raw = response.read(MAX_RECORD_BYTES + 1)
+            with connected(conn, RUNNER_TIMEOUT) as expired:
+                conn.request("POST", "/run", json.dumps(request),
+                             {"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"})
+                response = conn.getresponse()
+                raw = response.read(MAX_RECORD_BYTES + 1)
+                if expired.is_set():
+                    raise TimeoutError("no full record in time")
         except (OSError, http.client.HTTPException) as e:
             raise TwinError("runner_unavailable") from e
         finally:

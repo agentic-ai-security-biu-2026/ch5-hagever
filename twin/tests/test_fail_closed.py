@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -293,6 +294,55 @@ def test_blocked_action_is_held_even_if_the_log_fails(world, monkeypatch):
     monkeypatch.setattr(api, "_append", full_disk)
     out = world.execute("write_file", path="config/app.json", content="{}")
     assert out["decision"]["verdict"] == "block" and world.held()[0]["run_id"] == out["decision"]["run_id"]
+
+
+def dribbler(head, seconds):
+    """A server that answers one byte every 0.2 s, so no single read ever times out."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        with server, server.accept()[0] as conn:
+            conn.recv(65536)
+            try:
+                conn.sendall(head)
+                for _ in range(int(seconds / 0.2)):
+                    conn.sendall(b" ")
+                    time.sleep(0.2)
+            except OSError:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server.getsockname()[1]
+
+
+SLOW_BODY = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n"
+SLOW_HEADERS = b"HTTP/1.1 200 OK\r\nX-Slow:"
+NO_LENGTH = b"HTTP/1.0 200 OK\r\n\r\n"
+
+
+@pytest.mark.parametrize("head", [SLOW_BODY, SLOW_HEADERS, NO_LENGTH])
+def test_runner_timeout_is_a_total(world, monkeypatch, head):
+    monkeypatch.setattr(api, "RUNNER_TIMEOUT", 2)
+    world.start_api()
+    before = world.files()
+    world.twin.runner = api.RemoteRunner(f"http://127.0.0.1:{dribbler(head, 12)}", "t")
+    started = time.monotonic()
+    out = world.execute("send_fax", number="1", body="b")
+    assert 1.5 < time.monotonic() - started < 4 and world.twin.lock.acquire(blocking=False)
+    world.twin.lock.release()
+    assert_nothing_happened(world, out, before, "runner_unavailable")
+
+
+def test_replay_timeout_is_a_total(world, monkeypatch):
+    """The same for a gateway. The send has an unknown outcome then, as after any other timeout."""
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 2)
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{dribbler(SLOW_BODY, 12)}")
+    world.start_api()
+    started = time.monotonic()
+    request = world.request("send_fax", number="1", body="b")
+    assert world.send(request)["decision"]["reasons"] == ["replay_failed"]
+    assert time.monotonic() - started < 6
+    assert world.twin.journal.by_request(request["request_id"])["state"] == "unknown"
 
 
 def test_replay_cannot_connect(world, monkeypatch):

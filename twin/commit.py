@@ -4,7 +4,10 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import sqlite3
+import threading
+import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -29,6 +32,33 @@ class CommitError(Exception):
 
 class OutcomeUnknown(CommitError):
     """Bytes may have left before this went wrong. Only a replay under the same idempotency key is safe."""
+
+
+@contextmanager
+def connected(conn: http.client.HTTPConnection, seconds: float):
+    """Connects, and allows `seconds` for that and all that follows. http.client's own timeout starts over with every byte.
+
+    Yields an event that is set if the time ran out, because a connection cut while reading can look like a short answer.
+    """
+    started, expired = time.monotonic(), threading.Event()
+    conn.timeout = seconds
+    conn.connect()
+    sock = conn.sock  # http.client drops its own reference while the answer is still being read
+
+    def cut():
+        expired.set()
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # closed already
+
+    timer = threading.Timer(max(0, seconds - (time.monotonic() - started)), cut)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield expired
+    finally:
+        timer.cancel()
 
 
 class Committer:
@@ -172,25 +202,25 @@ class Committer:
         return real
 
     def _send(self, h: HttpEffect, headers: dict, body: bytes, key: str) -> dict:
-        conn = http.client.HTTPConnection(self.proxy.hostname, self.proxy.port or 80, timeout=REPLAY_TIMEOUT)
-        with closing(conn):
-            try:
-                conn.putrequest(h.method, h.url, skip_host=True, skip_accept_encoding=True)
-                conn.putheader("Host", urlsplit(h.url).netloc.rpartition("@")[2])
-                for name, value in headers.items():
-                    conn.putheader(name, value)
-                if body or "content-length" in map(str.lower, h.headers):
-                    conn.putheader("Content-Length", str(len(body)))
-                conn.putheader("X-Idempotency-Key", key)
-                conn.connect()
-            except (OSError, ValueError, http.client.HTTPException) as e:
-                raise CommitError("replay_failed") from e  # nothing has left yet
-            try:
+        conn, started = http.client.HTTPConnection(self.proxy.hostname, self.proxy.port or 80), False
+        try:
+            conn.putrequest(h.method, h.url, skip_host=True, skip_accept_encoding=True)
+            conn.putheader("Host", urlsplit(h.url).netloc.rpartition("@")[2])
+            for name, value in headers.items():
+                conn.putheader(name, value)
+            if body or "content-length" in map(str.lower, h.headers):
+                conn.putheader("Content-Length", str(len(body)))
+            conn.putheader("X-Idempotency-Key", key)
+            with closing(conn), connected(conn, REPLAY_TIMEOUT) as expired:
+                started = True
                 conn.endheaders(body or None)
                 response = conn.getresponse()
-                return {"status": response.status, "body": response.read().decode(errors="replace")[:BODY_LIMIT]}
-            except (OSError, ValueError, http.client.HTTPException) as e:
-                raise OutcomeUnknown("replay_failed") from e
+                answer = {"status": response.status, "body": response.read().decode(errors="replace")[:BODY_LIMIT]}
+                if expired.is_set():
+                    raise TimeoutError("no full answer in time")
+                return answer
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise (OutcomeUnknown if started else CommitError)("replay_failed") from e
 
     # ---------- after a crash ----------
 
