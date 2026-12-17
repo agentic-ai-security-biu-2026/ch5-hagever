@@ -76,6 +76,8 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
   in two with words between, compression, ciphers such as rot13, base85, and encodings nested three deep.
 - Data with no canary, sent to an allowed gateway, passes: the recipient is `ARG`'s job.
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
+- A compromised `twin-runner` can still change the content of a file or the text of a note, within the rules. Only for
+  `send_fax` and `send_email` is the record compared with the arguments (`record_mismatch`).
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
   both sends and writes could send and then fail the check. No current tool does both.
 - If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is

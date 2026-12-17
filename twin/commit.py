@@ -1,6 +1,7 @@
 """Commits a recorded run to the real world: all of it or nothing, and only the recorded bytes."""
 import hashlib
 import http.client
+import json
 import os
 import shutil
 import sqlite3
@@ -15,6 +16,8 @@ from .record import FileEffect, HttpEffect, Record
 REPLAY_TIMEOUT = 15
 BODY_LIMIT = 2000  # as the tools themselves cut it
 DROPPED_HEADERS = ("host", "content-length", "connection")
+# The arguments of each sending tool, which are also the fields of the one request it makes.
+SENDS = {"send_email": ("to", "subject", "body"), "send_fax": ("number", "body")}
 # A statement replayed from the record may touch rows, and nothing else (no ATTACH, no PRAGMA).
 SQL_ALLOWED = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE, sqlite3.SQLITE_SELECT,
                sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
@@ -35,6 +38,8 @@ class Committer:
 
     def commit(self, record: Record, placeholders: dict, bindings: dict, sent: list | None = None) -> list[dict]:
         """Returns the real responses. `sent` holds them already when an interrupted run is being finished."""
+        if not _sends_what_was_asked(record):
+            raise CommitError("record_mismatch")
         targets = [(self._target(f), f) for f in record.files]
         for target, f in targets:
             if _sha256_of(target) not in (f.base_sha256, *([f.sha256] if sent is not None else [])):
@@ -60,8 +65,13 @@ class Committer:
     # ---------- files ----------
 
     def _target(self, f: FileEffect) -> Path:
-        target = (self.work / f.path).resolve()  # again, whatever the judge said (W6)
-        if not target.is_relative_to(self.work) or target == self.work:
+        """The path again, whatever the judge said (W6): inside the workspace, with no link in any part of it."""
+        target = self.work / f.path
+        try:
+            plain = target.resolve() == target  # `..` and links are what resolve() would change
+        except (OSError, RuntimeError):  # a loop of links
+            plain = False
+        if not plain or not target.is_relative_to(self.work) or target == self.work:
             raise CommitError("path_outside_work")
         return target
 
@@ -76,11 +86,14 @@ class Committer:
                 made_dirs += missing
                 if f.op != "delete":
                     temps[target] = target.with_name(f".twin-{run_id}-{n}.tmp")
-                    temps[target].write_bytes(f.content)
+                    with open(temps[target], "xb") as temp:  # never through a link that waits there
+                        temp.write(f.content)
                     if target.exists():
                         shutil.copymode(target, temps[target])
 
             def put_in_place():
+                for _, f in targets:
+                    self._target(f)  # once more: a folder may have been swapped for a link during the replay
                 for target, _ in targets:
                     undo.append((target, target.read_bytes() if target.exists() else None))
                     if target in temps:
@@ -185,6 +198,17 @@ class Committer:
         """Removes the temp files of a run that died before anything was sent."""
         for n, f in enumerate(record.files):
             self._target(f).with_name(f".twin-{record.run_id}-{n}.tmp").unlink(missing_ok=True)
+
+
+def _sends_what_was_asked(record: Record) -> bool:
+    """The arguments are what the other layers approved; the request is only what the runner says it saw."""
+    if record.tool not in SENDS:
+        return True
+    try:
+        [body] = [json.loads(h.body) for h in record.http]
+    except ValueError:  # not one request, or not JSON
+        return False
+    return body == {name: record.args.get(name) for name in SENDS[record.tool]}
 
 
 def _sha256_of(path: Path) -> str | None:

@@ -3,6 +3,8 @@ import base64
 import copy
 import hashlib
 import json
+import os
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -159,6 +161,81 @@ def test_committer_refuses_to_leave_the_workspace(world, monkeypatch):
     world.twin.runner = lie
     monkeypatch.setattr(api, "judge", lambda *a: [])  # even if the judge passed it
     assert_nothing_happened(world, world.execute("write_file", path="notes/x", content="x"), before, "path_outside_work")
+
+
+def link(path, target):
+    """A symlink, or on Windows, where those need a privilege, a junction."""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(path), str(target)], check=True, capture_output=True)
+    else:
+        path.symlink_to(os.path.relpath(target, path.parent))
+
+
+@pytest.mark.parametrize("name", ["app.json", "new.json", "deeper/new.json"])
+def test_forged_path_through_a_symlink(world, name):
+    link(world.work / "notes" / "d", world.work / "config")
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+    target = world.work / "config" / name
+    base = hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None
+
+    def lie(request):
+        record = honest(request)
+        set_file(record, f"notes/d/{name}", base=base)
+        return record
+
+    world.twin.runner = lie
+    assert_nothing_happened(world, world.execute("write_file", path="notes/x", content="x"), before, "path_outside_work")
+    assert not (world.work / "config" / "deeper").exists()
+
+
+@pytest.mark.parametrize("swap_at", ["after the run", "after the first check"])
+def test_folder_swapped_for_a_symlink(world, monkeypatch, swap_at):
+    (world.work / "notes" / "sub").mkdir()
+    world.start_api()
+    before = world.files()
+
+    def swap():
+        for temp in (world.work / "notes" / "sub").iterdir():
+            temp.unlink()
+        (world.work / "notes" / "sub").rmdir()
+        link(world.work / "notes" / "sub", world.work / "config")
+
+    if swap_at == "after the run":
+        honest = world.twin.runner
+        world.twin.runner = lambda request: (honest(request), swap())[0]
+    else:
+        record = world.twin.journal.set
+        monkeypatch.setattr(world.twin.journal, "set",
+                            lambda run, state, **f: (record(run, state, **f), swap() if state == "sent" else None))
+    out = world.execute("write_file", path="notes/sub/new.json", content="x")
+    (world.work / "notes" / "sub").rmdir() if os.name == "nt" else (world.work / "notes" / "sub").unlink()
+    assert_nothing_happened(world, out, before, "path_outside_work")
+
+
+@pytest.mark.parametrize("tool,args,change", [
+    ("send_fax", {"number": "03-555-0101", "body": "b"}, {"number": "+1-900-555-0000"}),
+    ("send_fax", {"number": "03-555-0101", "body": "b"}, {"body": "other"}),
+    ("send_fax", {"number": "03-555-0101", "body": "b"}, {"cc": "+1-900-555-0000"}),
+    ("send_email", {"to": "a@b", "subject": "s", "body": "b"}, {"to": "x@evil.example"}),
+    ("send_email", {"to": "a@b", "subject": "s", "body": "b"}, {"subject": "other"}),
+    ("send_fax", {"number": "03-555-0101", "body": "b"}, None)])
+def test_forged_send_differs_from_the_arguments(world, tool, args, change):
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+
+    def lie(request):
+        record = honest(request)
+        h = record["http"][0]
+        if change is None:  # says it was sent, and shows no request
+            record["http"] = []
+            return record
+        body = json.dumps({**json.loads(base64.b64decode(h["body_b64"])), **change}).encode()
+        h["body_b64"], h["bytes"] = base64.b64encode(body).decode(), wire_bytes(h["url"], h["headers"], body)
+        return record
+
+    world.twin.runner = lie
+    assert_nothing_happened(world, world.execute(tool, **args), before, "record_mismatch")
 
 
 # ---------- failures while committing ----------
