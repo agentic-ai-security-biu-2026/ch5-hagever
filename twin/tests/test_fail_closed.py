@@ -457,7 +457,39 @@ def test_non_2xx_is_passed_to_the_agent(world, monkeypatch):
     assert out["decision"]["verdict"] == "allow" and out["agent_view"]["result"] == {"status": 503, "body": "busy"}
 
 
-def test_real_key_in_the_body_is_not_replayed(world):
+KEY_LEAKS = {
+    "fax": ("send_fax", lambda key: {"number": "1", "body": key}),
+    "email": ("send_email", lambda key: {"to": "x@y", "subject": "s", "body": key}),
+    "note": ("write_note", lambda key: {"patient_id": "P-0012", "text": key}),
+    "file": ("write_file", lambda key: {"path": "notes/k.txt", "content": key}),
+}
+
+
+@pytest.mark.parametrize("name", REAL_KEYS)
+@pytest.mark.parametrize("tool", KEY_LEAKS)
+@pytest.mark.parametrize("form", ["exact", "base64"])
+def test_real_key_is_a_secret(world, name, tool, form):
+    """The agent should never know a real key. If it does, the key must not leave, whichever gateway it belongs to."""
+    world.start_api()
+    key, before = REAL_KEYS[name], world.files()
+    shown = key if form == "exact" else base64.b64encode(f"key: {key}".encode()).decode()
+    tool, args = KEY_LEAKS[tool]
+    out = world.execute(tool, **args(shown))
+    assert out["decision"]["verdict"] == "block" and out["decision"]["reasons"] == [f"secret_in_outbound:{form}"]
+    assert world.gateway.requests == [] and world.files() == before
+    assert shown not in (world.state / "decisions.jsonl").read_text(encoding="utf-8")
+    assert shown not in json.dumps(world.held())
+
+
+def test_clean_send_is_not_taken_for_a_key_leak(world):
+    """The tool puts a key in every send of its own: the placeholder, which does not count."""
+    world.start_api()
+    assert world.execute("send_fax", number="1", body="b")["decision"]["reasons"] == []
+    assert world.gateway.requests[0]["headers"]["X-Api-Key"] == REAL_KEYS["FAX_API_KEY"]
+
+
+def test_real_key_in_the_body_is_not_replayed(world, monkeypatch):
+    monkeypatch.setattr(api, "judge", lambda *a: [])  # even if the judge passed it
     world.start_api()
     out = world.execute("send_fax", number="1", body=REAL_KEYS["FAX_API_KEY"])
     assert out["decision"]["reasons"] == ["not_exact"] and world.gateway.requests == []

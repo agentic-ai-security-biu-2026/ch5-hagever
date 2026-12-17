@@ -65,6 +65,9 @@ After 24 hours a held action expires: `/release` answers 404, and `/operator` sh
 table, list that table too. Rules and canaries are read again on every request. If they are broken, `twin-api` refuses to
 start, or answers `error` and commits nothing.
 
+The secrets looked for are the files and canaries that `rules.json` names, and the real `MAIL_API_KEY` and `FAX_API_KEY`. A
+value under 8 characters is not looked for, since it would turn up by chance: give the gateways longer keys.
+
 State in `/state`: `decisions.jsonl` (secrets masked, also on stdout), `evidence.jsonl` (full bytes of blocked runs,
 operator only) and `journal.sqlite` (held runs in full). All have mode 0600. The journal is written first: if a log file
 cannot be written, the action stands, and the gap is reported on stderr. The decision line is on stdout either way.

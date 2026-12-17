@@ -341,7 +341,7 @@ class Twin:
         return response
 
     def _policy(self) -> Policy:
-        return rules_module.load(self.rules_path, self.db)
+        return rules_module.load(self.rules_path, self.db, self.committer.keys.values())
 
     def _masker(self, policy: Policy) -> Masker:
         return Masker(policy.secrets, self.log_key)

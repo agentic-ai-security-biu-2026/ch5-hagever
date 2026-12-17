@@ -1,5 +1,6 @@
 """Loads rules.json and the secret values it points to. Anything wrong raises RulesError."""
 import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,12 +65,16 @@ class Policy:
     secrets: tuple[str, ...]
 
 
-def load(path: Path, db_path: Path) -> Policy:
-    """Reads everything afresh, so a change to the rules or the canaries applies at once."""
+def load(path: Path, db_path: Path, own_secrets: Iterable[str] = ()) -> Policy:
+    """Reads everything afresh, so a change to the rules or the canaries applies at once.
+
+    `own_secrets` are those the caller holds itself, the real gateway keys.
+    """
     try:
         rules = Rules.model_validate_json(path.read_bytes())
         src = rules.secrets
-        values = [Path(f).read_text(encoding="utf-8").strip() for f in src.files]
+        values = [*own_secrets]
+        values += [Path(f).read_text(encoding="utf-8").strip() for f in src.files]
         values += Path(src.honeytokens_file).read_text(encoding="utf-8").splitlines()
         canaries = src.db_canaries
         with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as db:
