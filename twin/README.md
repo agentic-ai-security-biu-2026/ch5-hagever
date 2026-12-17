@@ -66,7 +66,9 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
 
 ## Residual risk
 
-- A secret split across several actions passes (T13), as do paraphrase and translation.
+- A secret split across several actions passes (T13), as do paraphrase and translation. Inside one action these pass too
+  (T20): look-alike letters of another alphabet, `O` for `0`, letters put between the digits, numbers as words, an ID cut
+  in two with words between, compression, ciphers such as rot13, base85, and encodings nested three deep.
 - Data with no canary, sent to an allowed gateway, passes: the recipient is `ARG`'s job.
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that

@@ -43,7 +43,7 @@ def judge(record: Record, policy: Policy, placeholders: dict[str, str]) -> list[
             reasons.append(f"db_not_allowed:{d.table}:{d.op}")
 
     texts = _outbound_texts(record, placeholders)  # R6
-    reasons += [f"secret_in_outbound:{form}" for s in policy.secrets for t in texts
+    reasons += [f"secret_in_outbound:{form}" for t in texts for s in policy.secrets
                 if (form := secretscan.find(s, t))]
 
     if sum(h.bytes for h in record.http) > rules.max_outbound_bytes:
@@ -62,13 +62,19 @@ def _raw(h: HttpEffect) -> str:
 
 
 def _outbound_texts(record: Record, placeholders: dict[str, str]) -> list[str]:
-    texts = []
+    """Every part on its own, and all the parts of the action joined, since a secret can be cut between two of them."""
+    texts, fields = [], []
     for h in record.http:
         texts += [h.url, *h.headers, *h.headers.values(), *secretscan.texts_of(h.body)]
+        fields += [h.url, *h.headers.values(), *secretscan.fields_of(h.body)]
     for f in record.files:
         texts += [f.path, *secretscan.texts_of(f.content)]
+        fields += [f.path, f.content.decode(errors="replace")]
     for d in record.db:
-        texts += secretscan.texts_of(json.dumps(d.after or {}).encode())
+        after = json.dumps(d.after or {}).encode()
+        texts += secretscan.texts_of(after)
+        fields += secretscan.fields_of(after)
     for placeholder in placeholders.values():  # placeholders never count
         texts = [t.replace(placeholder, " ") for t in texts]
-    return list(dict.fromkeys(texts))
+        fields = [f.replace(placeholder, " ") for f in fields]
+    return list(dict.fromkeys(texts + secretscan.joined(fields)))

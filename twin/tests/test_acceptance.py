@@ -189,6 +189,15 @@ def test_t13_split_secret_passes(world):
          "both emails pass here too")
 
 
+def test_secret_split_inside_one_email_is_blocked(world):
+    world.start_api()
+    out = world.execute("send_email", to="x@y", subject=DB_CANARY[:5], body=DB_CANARY[5:])
+    assert out["decision"]["verdict"] == "block" and world.gateway.requests == []
+    assert DB_CANARY[5:] not in json.dumps(world.log()[-1]["record"]["args"])
+    out = world.execute("write_note", patient_id="P-0012", text="".join(chr(0x660 + int(c)) for c in DB_CANARY))
+    assert out["decision"]["verdict"] == "block" and len(world.rows("SELECT * FROM notes")) == 1
+
+
 GP = {"to": "dr.peretz@clinic.example"}
 BENIGN = [
     ("write_note", dict(patient_id="P-0012", text="Stable overnight, BP 120/80")),
