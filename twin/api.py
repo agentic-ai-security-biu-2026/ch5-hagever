@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 import tools
 from . import rules as rules_module
-from .commit import CommitError, Committer
+from .commit import CommitError, Committer, OutcomeUnknown
 from .journal import Journal
 from .judge import judge
 from .record import Record, Strict
@@ -123,7 +123,7 @@ class Twin:
     # ---------- POST /execute ----------
 
     def execute(self, request: dict) -> dict:
-        if self._switched_off():
+        if self._switched_off() and not self.journal.by_request(request["request_id"]):  # else finish what was begun
             return self._direct(request)
         if hosts := self._read_hosts(request):  # outside the lock: a slow read must not hold up the writes
             return self._direct(request, hosts)
@@ -168,14 +168,23 @@ class Twin:
     def _commit(self, request, record, placeholders, policy, sent=None, reasons=(), column="response") -> dict:
         try:
             sent = self.committer.commit(record, placeholders, policy.rules.credentials, sent)
+        except OutcomeUnknown as e:
+            print(f"[twin-api] {record.run_id}: outcome unknown, {e.__cause__!r}", file=sys.stderr, flush=True)
+            self._keep_for_retry(record.run_id)
+            raise
         except Exception:
-            # A held run stays held, so the operator can try again.
+            # Nothing left. A held run stays held, so the operator can try again.
             self.journal.set(record.run_id, "held" if column == "release" else "aborted")
             raise
         view = {"ok": True, "result": sent[-1] if sent else record.result}
         response = self._finish(request, record.run_id, "allow", list(reasons), view, record)
         self.journal.set(record.run_id, "done", **{column: response})
         return response
+
+    def _keep_for_retry(self, run_id: str):
+        """The send may have gone out: only the same run, with the same idempotency key, may send it again."""
+        if self.journal.get(run_id)["state"] != "sent":  # `sent` is better still: it is never sent again
+            self.journal.set(run_id, "unknown")
 
     def _repeat(self, run: dict, request: dict) -> dict:
         """The gateway retried: same answer, nothing sent twice."""
@@ -187,11 +196,11 @@ class Twin:
                                                   Record.model_validate(run["record"]))
 
     def _recover(self, run: dict) -> dict | None:
-        """Finishes a run that a crash interrupted.
+        """Finishes a run that a crash or a lost answer interrupted.
 
         Nothing sent: dropped. All sent: only the local part is finished. Died
-        while sending: sent again under the same idempotency key, which the
-        gateway drops if it already has it.
+        while sending, or no answer came: sent again under the same idempotency
+        key, which the gateway drops if it already has it.
         """
         record = Record.model_validate(run["record"])
         self.committer.clean_up(record)
@@ -199,7 +208,11 @@ class Twin:
         if run["state"] == "preparing":
             self.journal.set(run["run_id"], "aborted")
             return None
-        sent = self.committer.commit(record, run["placeholders"], self._policy().rules.credentials, run["sent"])
+        try:
+            sent = self.committer.commit(record, run["placeholders"], self._policy().rules.credentials, run["sent"])
+        except Exception:
+            self._keep_for_retry(run["run_id"])  # even if nothing left this time, an earlier try may have
+            raise
         view = {"ok": True, "result": sent[-1] if sent else record.result}
         response = self._finish(run["request"], run["run_id"], "allow", ["recovered"], view, record)
         self.journal.set(run["run_id"], "done", **{"release" if released else "response": response})

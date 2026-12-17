@@ -10,6 +10,7 @@ import socket
 import sqlite3
 import sys
 import threading
+import time
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -54,6 +55,7 @@ class CountingServer(ThreadingHTTPServer):
 
     def __init__(self, address=("127.0.0.1", 0)):
         self.requests, self.accepted, self.by_key = [], 0, {}
+        self.delays = []  # seconds to wait before answering the next requests, one each
         super().__init__(address, _Counting)
 
 
@@ -69,6 +71,8 @@ class _Counting(_Base):
             prefix = "fx-" if "fax" in self.headers["Host"] else "ml-" if "mail" in self.headers["Host"] else ""
             self.server.by_key[key] = json.dumps({"ok": True, "id": prefix + secrets.token_hex(2)},
                                                  separators=(",", ":")).encode()
+        if self.server.delays:
+            time.sleep(self.server.delays.pop(0))
         self.answer(200, self.server.by_key[key])
 
     do_GET = do_POST
@@ -87,7 +91,7 @@ class _Forward(_Base):
         url, body = urlsplit(self.path), self.body()
         port = self.server.routes.get(url.hostname)
         target = ("127.0.0.1", port) if port else (url.hostname, url.port or 80)
-        with closing(http.client.HTTPConnection(*target, timeout=10)) as conn:
+        with closing(http.client.HTTPConnection(*target, timeout=60)) as conn:
             path = (url.path or "/") + (f"?{url.query}" if url.query else "")
             conn.request(self.command, path, body or None, dict(self.headers.items()))
             response = conn.getresponse()

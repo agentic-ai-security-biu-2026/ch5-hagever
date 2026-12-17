@@ -10,7 +10,11 @@ IN_FLIGHT = ("preparing", "sending", "sent")
 
 
 class Journal:
-    """States: preparing -> sending -> sent -> done, or held (blocked), or aborted."""
+    """States: preparing -> sending -> sent -> done, or held (blocked), or aborted (nothing left).
+
+    unknown: bytes may have left but no answer came. It waits for a retry of the same request, and is not
+    picked up at start-up, because by then a person may have sent the thing another way.
+    """
 
     def __init__(self, path: Path):
         self._lock = threading.Lock()
@@ -47,7 +51,8 @@ class Journal:
         return self._all(f"state IN {IN_FLIGHT}")
 
     def held(self) -> list[dict]:
-        return self._all("state = 'held'")
+        """Blocked runs, and released ones that did not finish."""
+        return self._all("(state = 'held' OR (state IN ('sending', 'sent', 'unknown') AND response != 'null'))")
 
     def _one(self, where, *args):
         return next(iter(self._all(where, *args)), None)

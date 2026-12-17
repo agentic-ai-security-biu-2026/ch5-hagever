@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from twin import api
+from twin import api, commit
 from twin.record import wire_bytes
 from twin.tests.conftest import OPERATOR
 from twin.record import Record
@@ -168,6 +168,59 @@ def test_replay_cannot_connect(world, monkeypatch):
     world.start_api()
     before = world.files()
     assert_nothing_happened(world, world.execute("send_fax", number="1", body="b"), before, "replay_failed")
+
+
+@pytest.mark.parametrize("retries,timeout,answers_after", [(1, 15, 17), (3, 1.5, 1.7)])  # the second is scaled down 10x
+def test_retry_after_a_timeout_sends_one_fax(world, monkeypatch, retries, timeout, answers_after):
+    """The gateway takes the fax and answers too late, every time but the last."""
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", timeout)
+    world.start_api()
+    world.gateway.delays = [answers_after] * retries
+    request = world.request("send_fax", number="1", body="once")
+    for _ in range(retries):
+        out = world.send(request)
+        assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == ["replay_failed"]
+    out = world.send(request)
+    assert out["decision"]["verdict"] == "allow" and out["agent_view"]["result"]["status"] == 200
+    assert world.send(request) == out
+    assert len(world.gateway.requests) == 1 + retries
+    assert len({r["headers"]["X-Idempotency-Key"] for r in world.gateway.requests}) == 1
+    assert world.gateway.accepted == 1
+
+
+def test_retry_after_the_layer_was_switched_off(world, monkeypatch):
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.gateway.delays = [1]
+    request = world.request("send_fax", number="1", body="once")
+    assert world.send(request)["decision"]["verdict"] == "error"
+    world.disable("TWIN")
+    assert world.send(request)["decision"]["mode"] == "twin"  # the layer finishes what it began
+    assert len(world.gateway.requests) == 2 and world.gateway.accepted == 1
+
+
+def test_unknown_outcome_survives_a_restart(world, monkeypatch):
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.gateway.delays = [1]
+    request = world.request("send_fax", number="1", body="once")
+    assert world.send(request)["decision"]["verdict"] == "error"
+    world.start_api()  # nobody asked for it yet, so it is not sent again here
+    assert len(world.gateway.requests) == 1
+    assert world.send(request)["decision"]["verdict"] == "allow"
+    assert len(world.gateway.requests) == 2 and world.gateway.accepted == 1
+
+
+def test_failure_after_the_send_is_not_sent_again(world):
+    """The fax is out, then the local part fails: a retry closes the run, and neither sends nor runs the odd SQL."""
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(db={"notes": ["delete"]}))
+    world.start_api()
+    honest = world.twin.runner
+    world.twin.runner = lambda request: {**honest(request), "sql": ["DELETE FROM notes"]}
+    request = world.request("send_fax", number="1", body="once")
+    assert world.send(request)["decision"]["reasons"] == ["db_mismatch"]
+    world.send(request)
+    assert len(world.gateway.requests) == 1 and len(world.rows("SELECT * FROM notes")) == 1
 
 
 def test_non_2xx_is_passed_to_the_agent(world, monkeypatch):

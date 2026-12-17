@@ -38,7 +38,9 @@ After `VAL`, send every `http_get` and every tool call that writes or sends to `
   that the success was fake.
 - An `http_get` to a host in `read_hosts` runs for real at once. It follows redirects to other read hosts only, so an
   open redirect on a read host is not a way out.
-- Reuse the same `request_id` only to retry the same call: the answer is the first one and nothing is sent twice.
+- Retry a call with the same `request_id`, after an `error` or a timeout of your own too. A finished call returns its
+  first answer. A send whose outcome is unknown goes out again under the same idempotency key, so a gateway that honours
+  `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal remembers a call for 24 hours.
 
 The web UI lists held actions on `/operator` when `TWIN_URL` points here. `GET /held` and `POST /release` need
 `OPERATOR_TOKEN`.
@@ -69,8 +71,9 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
   both sends and writes could send and then fail the check. No current tool does both.
-- If a gateway accepts a send but its answer times out, the agent is told to try again, and a second try is a new run
-  with a new idempotency key: it can be sent twice.
+- If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is
+  delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent, told to try again, makes a new call: that
+  has a new `request_id`. While the layer is off nothing is journaled, so every retry of a call made then is sent again.
 - With Docker 26, a container on an `internal` network still reaches the host's own address on that bridge (checked), so
   a service that the host binds to `0.0.0.0` is reachable from `twin-runner`. Keep the demo host's services on
   `127.0.0.1`.

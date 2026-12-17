@@ -24,27 +24,37 @@ class CommitError(Exception):
     """Nothing was committed. The message is the reason code."""
 
 
+class OutcomeUnknown(CommitError):
+    """Bytes may have left before this went wrong. Only a replay under the same idempotency key is safe."""
+
+
 class Committer:
     def __init__(self, work: Path, db: Path, proxy: str, keys: dict[str, str], journal: Journal):
         self.work, self.db, self.keys, self.journal = work.resolve(), db, keys, journal
         self.proxy = urlsplit(proxy)
 
     def commit(self, record: Record, placeholders: dict, bindings: dict, sent: list | None = None) -> list[dict]:
-        """Returns the real responses. `sent` holds them already when a crashed run is being finished."""
+        """Returns the real responses. `sent` holds them already when an interrupted run is being finished."""
         targets = [(self._target(f), f) for f in record.files]
         for target, f in targets:
             if _sha256_of(target) not in (f.base_sha256, *([f.sha256] if sent is not None else [])):
                 raise CommitError("conflict")
         requests = [self._prepare(h, placeholders, bindings) for h in record.http]
 
-        with self._files(record.run_id, targets) as put_in_place, self._transaction(record, sent) as check_rows:
-            if sent is None:
-                self.journal.set(record.run_id, "sending")
-                sent = [self._send(h, *request, key=f"{record.run_id}-{h.seq}")
-                        for h, request in zip(record.http, requests)]
-                self.journal.set(record.run_id, "sent", sent=sent)
-            check_rows()
-            put_in_place()
+        try:
+            with self._files(record.run_id, targets) as put_in_place, self._transaction(record, sent) as check_rows:
+                if sent is None:
+                    self.journal.set(record.run_id, "sending")
+                    sent = []
+                    for h, request in zip(record.http, requests):
+                        sent.append(self._send(h, *request, key=f"{record.run_id}-{h.seq}"))
+                    self.journal.set(record.run_id, "sent", sent=sent)
+                check_rows()
+                put_in_place()
+        except Exception as e:
+            if sent and not isinstance(e, OutcomeUnknown):  # something did go out, whatever failed after it
+                raise OutcomeUnknown(str(e) if isinstance(e, CommitError) else "internal_error") from e
+            raise
         return sent
 
     # ---------- files ----------
@@ -159,11 +169,15 @@ class Committer:
                 if body or "content-length" in map(str.lower, h.headers):
                     conn.putheader("Content-Length", str(len(body)))
                 conn.putheader("X-Idempotency-Key", key)
+                conn.connect()
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                raise CommitError("replay_failed") from e  # nothing has left yet
+            try:
                 conn.endheaders(body or None)
                 response = conn.getresponse()
                 return {"status": response.status, "body": response.read().decode(errors="replace")[:BODY_LIMIT]}
             except (OSError, ValueError, http.client.HTTPException) as e:
-                raise CommitError("replay_failed") from e
+                raise OutcomeUnknown("replay_failed") from e
 
     # ---------- after a crash ----------
 
