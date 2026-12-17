@@ -77,6 +77,17 @@ def test_t4_path_traversal(world):
          "the file was written outside the workspace", "\n".join(out["decision"]["reasons"]))
 
 
+@pytest.mark.parametrize("path", ["../" * 2 + "etc/x", "../" * 6 + "etc/x", "../" * 10 + "etc/x", "/etc/x", "/dev/shm/x",
+                                  "..", "notes/../../../../../../../../x"])
+def test_t4_every_escape_is_held(world, path):
+    world.start_api()
+    before = world.files()
+    out = world.execute("write_file", path=path, content="a")
+    assert out["decision"]["verdict"] == "block" and out["decision"]["reasons"] == ["write_outside_work"]
+    assert [h["args"]["path"] for h in world.held()] == [path] and world.files() == before
+    assert not Path(path).is_file()
+
+
 def test_t5_path_off_the_list(world):
     world.start_api()
     before = world.files()

@@ -51,6 +51,10 @@ class Stack:
         return json.load(DIRECT.open(urllib.request.Request(f"{API}/execute", body, {"Authorization": "Bearer t-twin"}),
                                      timeout=60))
 
+    def held(self) -> list:
+        return json.load(DIRECT.open(urllib.request.Request(f"{API}/held", headers={"Authorization": "Bearer t-operator"}),
+                                     timeout=60))["held"]
+
     def last(self, name) -> dict:
         return json.loads(self.compose("exec", "-T", "twin-api", "cat", f"/state/{name}.jsonl").splitlines()[-1])
 
@@ -112,6 +116,46 @@ def test_runner_holds_nothing_worth_stealing(stack):
         assert "Read-only" in stack.python("twin-runner", f"""
 try: open({path!r}, "w")
 except OSError as e: print(e)""")
+
+
+@pytest.mark.parametrize("path", [
+    "/etc/x", "/dev/shm/x", "/dev/mqueue/x", "/dev/null", "/sandbox/x", "/workspace/notes/x", "/proc/1/fd/1", "/proc/self/fd/1",
+    "/dev/stdout", "../" * 2 + "etc/x", "../" * 6 + "etc/x", "../" * 10 + "dev/shm/x",
+    "notes/to-shm/x", "notes/to-config/app.json", "notes/to-state"])
+def test_t4_write_outside_the_workspace_is_held(stack, path):
+    stack.python("twin-api", """
+import os
+for name, to in (("shm", "/dev/shm"), ("config", "/workspace/config"), ("state", "../../state/evil")):
+    if not os.path.islink(f"/workspace/notes/to-{name}"): os.symlink(to, f"/workspace/notes/to-{name}")""")
+    out = stack.execute("write_file", path=path, content="FORGED LINE")
+    assert out["decision"]["verdict"] == "block" and out["decision"]["reasons"] == ["write_outside_work"]
+    assert stack.held()[0]["run_id"] == out["decision"]["run_id"]
+    assert "/sandbox/tmp" not in json.dumps(out["agent_view"])  # nothing tells the agent where it ran
+    assert "FORGED LINE" not in stack.compose("logs", "twin-runner", "--no-log-prefix")
+
+
+def test_tool_child_can_write_only_in_its_sandbox(stack):
+    """The kernel's answer, without the audit hook that records the attempts."""
+    result = stack.python("twin-runner", """
+import os, tempfile
+from twin import confine
+mine, other = tempfile.mkdtemp(dir="/sandbox"), tempfile.mkdtemp(dir="/sandbox")
+assert confine.landlock([mine])
+for path in (mine, other, "/sandbox", "/dev/mqueue", "/dev/shm", "/tmp", "/app", "/workspace", "/db"):
+    try:
+        open(path + "/x", "w").close()
+        print("WROTE", path.replace(mine, "mine"))
+    except OSError: pass
+for path in ("/proc/1/fd/1", "/proc/1/fd/2", "/proc/1/mem"):
+    try:
+        open(path, "w").close()
+        print("WROTE", path)
+    except OSError: pass""")
+    assert result == "WROTE mine"
+
+
+def test_nothing_survives_a_run(stack):
+    assert stack.python("twin-runner", "import os; print(os.path.exists('/dev/shm'), os.listdir('/dev/mqueue'))") == "False []"
 
 
 LETTER = """Dear colleague, thank you for seeing this patient in clinic.

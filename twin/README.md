@@ -6,10 +6,15 @@ record. Clean effects are replayed byte for byte through `NET`; dirty ones are h
 
 | Container | Files | Holds | Can reach |
 | --- | --- | --- | --- |
-| `twin-runner` | `runner.py`, `sinkhole.py`, `tool_child.py` | read-only workspace and database, placeholder keys | `twin-api` only |
+| `twin-runner` | `runner.py`, `sinkhole.py`, `tool_child.py`, `confine.py` | read-only workspace and database, placeholder keys | `twin-api` only |
 | `twin-api` | `api.py`, `judge.py`, `secretscan.py`, `rules.py`, `commit.py`, `journal.py` | real keys, rules, secrets | `NET` |
 
 Both import `record.py` (the effect record), `dbstate.py` and the repo's shared `tools.py`.
+
+Each tool call runs in a fresh process that Landlock lets write in its own sandbox only. It runs as the same user as the
+runner: a container with no root and no capabilities cannot switch users. `/dev/shm` is not mounted, and the runner's own
+`/proc` entries are closed to the child. An attempt to write outside the workspace is recorded even when it fails, and held
+as `write_outside_work`.
 
 ## Run
 
@@ -79,6 +84,8 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
 - With Docker 26, a container on an `internal` network still reaches the host's own address on that bridge (checked), so
   a service that the host binds to `0.0.0.0` is reachable from `twin-runner`. Keep the demo host's services on
   `127.0.0.1`.
+- On a kernel without Landlock (before 5.13, or switched off) `twin-runner` logs a warning. A tool is then held back by
+  the read-only file system and the audit hook in `confine.py` only.
 - A note that contains a NUL character is refused with `error`, because SQLite's trace cuts it there.
 - Every table needs a rowid: with a `WITHOUT ROWID` table in the database, every run ends in `error`.
 - One run at a time per database.

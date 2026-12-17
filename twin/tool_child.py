@@ -1,15 +1,17 @@
-"""Runs one tool call in its own process. Reads {tool, args} on stdin, writes the outcome on stdout.
+"""Runs one tool call in its own process. Reads {tool, args, box, db_dir} on stdin, writes the outcome on stdout.
 
 Every SQL statement that changes data is recorded through SQLite's trace
 callback, which gives it with its values filled in, so the committer can replay it.
 """
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # -I keeps the sandbox off sys.path
 import tools  # noqa: E402
+from twin import confine  # noqa: E402
 
 READ_ONLY = ("BEGIN", "COMMIT", "END", "SELECT", "PRAGMA", "EXPLAIN")
 statements: list[str] = []
@@ -77,11 +79,14 @@ def main():
     call = json.load(sys.stdin)
     out, sys.stdout = sys.stdout, sys.stderr  # a tool's prints must not mix with the outcome
     sqlite3.connect = connect
+    sys.dont_write_bytecode = True  # an import must not look like a tool writing outside
+    confine.landlock([call["box"], call["db_dir"]])
+    outside = confine.watch(os.environ["WORK_DIR"], call["box"])
     try:
         outcome = {"ok": True, "error": None, "result": tools.run(call["tool"], call["args"])}
     except Exception as e:
         outcome = {"ok": False, "error": str(e) or type(e).__name__, "result": None}
-    json.dump({**outcome, "sql": statements}, out)
+    json.dump({**outcome, "sql": statements, "outside": outside}, out)
 
 
 if __name__ == "__main__":

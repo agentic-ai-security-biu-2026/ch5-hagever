@@ -18,7 +18,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from . import dbstate
+from . import confine, dbstate
 from .record import MAX_FILE, MAX_RECORDS, Strict
 from .sinkhole import Sinkhole
 
@@ -71,12 +71,13 @@ class Runner:
 
         started = time.monotonic()
         with Sinkhole() as sink:
-            outcome = self._execute(req, work, db, sink.url)
+            outcome = self._execute(req, box, work, db, sink.url)
         duration = int((time.monotonic() - started) * 1000)
 
         with closing(sqlite3.connect(db)) as copy:
             db_effects = dbstate.diff(rows_before, dbstate.snapshot(copy))
         files, outside, cut = self._file_effects(files_before, self._hashes(db_dir), work)
+        outside = list(dict.fromkeys(outside + outcome["outside"]))  # the attempts too, though nothing came of them
         record = {"files": files, "outside_work": outside, "db": db_effects,
                   "http": sink.records, "sql": outcome["sql"]}
         room = MAX_RECORDS
@@ -89,13 +90,14 @@ class Runner:
                 "exit": {"ok": outcome["ok"], "error": error, "duration_ms": duration},
                 "result": outcome["result"], **record, "truncated": cut or sink.truncated}
 
-    def _execute(self, req, work, db, proxy) -> dict:
+    def _execute(self, req, box, work, db, proxy) -> dict:
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
         env |= {"WORK_DIR": str(work), "DB_PATH": str(db), "NO_PROXY": "", "no_proxy": "",
                 **self.gateways, **req.placeholders, **dict.fromkeys(PROXY_VARS, proxy)}
         try:
             done = subprocess.run([sys.executable, "-I", str(CHILD)], cwd=work, env=env, timeout=TOOL_TIMEOUT,
-                                  input=json.dumps({"tool": req.tool, "args": req.args}).encode(),
+                                  input=json.dumps({"tool": req.tool, "args": req.args, "box": str(box),
+                                                    "db_dir": str(db.parent)}).encode(),
                                   capture_output=True)
         except subprocess.TimeoutExpired:
             raise RunnerError("runner_timeout")
@@ -145,6 +147,9 @@ def create_app():
     token = os.environ["RUNNER_TOKEN"]
     if not token:
         raise RuntimeError("RUNNER_TOKEN is empty")
+    confine.hide_from_children()
+    if not confine.landlock_version():
+        print("[twin-runner] no Landlock in this kernel: only file permissions keep a tool in its sandbox", file=sys.stderr)
     runner = Runner()
     app = FastAPI(title="twin-runner", docs_url=None, redoc_url=None, openapi_url=None)
 
