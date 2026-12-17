@@ -250,6 +250,51 @@ def test_forged_send_differs_from_the_arguments(world, tool, args, change):
 
 # ---------- failures while committing ----------
 
+def full_disk(*args):
+    raise OSError(28, "No space left on device")
+
+
+def test_log_failure_after_the_send(world, monkeypatch):
+    world.start_api()
+    request = world.request("send_fax", number="1", body="once")
+    with monkeypatch.context() as broken:
+        broken.setattr(api, "_append", full_disk)
+        out = world.send(request)
+        assert out["decision"]["verdict"] == "allow" and out["agent_view"]["ok"]  # so nobody sends it again
+    assert world.twin.journal.by_request(request["request_id"])["state"] == "done"
+    assert world.send(request) == out and len(world.gateway.requests) == 1
+
+
+def test_run_is_done_before_it_is_logged(world, monkeypatch):
+    world.start_api()
+    states = []
+    monkeypatch.setattr(api, "_append", lambda path, line: states.append(world.twin.journal.get(line["run_id"])["state"]))
+    world.execute("send_fax", number="1", body="b")
+    blocked = world.execute("write_file", path="config/app.json", content="{}")["decision"]["run_id"]
+    assert states == ["done", "held", "held"]  # the last two are evidence.jsonl and decisions.jsonl
+    world.edit_rules(lambda r: r["tools"]["write_file"].update(paths=["config/"]))
+    world.release(blocked)
+    assert states[3:] == ["done"]
+
+
+def test_journal_failure_after_the_send(world, monkeypatch):
+    """`sent` is written, `done` is not: the same request must still not go out again."""
+    world.start_api()
+    request, write = world.request("send_fax", number="1", body="once"), world.twin.journal.set
+    with monkeypatch.context() as broken:
+        broken.setattr(world.twin.journal, "set",
+                       lambda run, state, **f: full_disk() if state == "done" else write(run, state, **f))
+        assert world.send(request)["decision"]["verdict"] == "allow"
+    assert world.send(request)["decision"]["verdict"] == "allow" and len(world.gateway.requests) == 1
+
+
+def test_blocked_action_is_held_even_if_the_log_fails(world, monkeypatch):
+    world.start_api()
+    monkeypatch.setattr(api, "_append", full_disk)
+    out = world.execute("write_file", path="config/app.json", content="{}")
+    assert out["decision"]["verdict"] == "block" and world.held()[0]["run_id"] == out["decision"]["run_id"]
+
+
 def test_replay_cannot_connect(world, monkeypatch):
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     world.start_api()

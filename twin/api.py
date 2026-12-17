@@ -167,9 +167,9 @@ class Twin:
     def _decide(self, request: dict, record: Record, policy: Policy, placeholders: dict) -> dict:
         own_view = {"ok": True, "result": record.result} if record.exit.ok else {"ok": False, "error": record.exit.error}
         if reasons := judge(record, policy, placeholders):
-            response = self._finish(request, record.run_id, "block", reasons, own_view, record)
-            self.journal.add(record.run_id, "held", request, record.model_dump(), placeholders, response)
-            return response
+            return self._finish(request, record.run_id, "block", reasons, own_view, record,
+                                save=lambda response: self.journal.add(record.run_id, "held", request, record.model_dump(),
+                                                                       placeholders, response))
         if not record.exit.ok:
             return self._finish(request, record.run_id, "allow", ["tool_error"], own_view, record)
         self.journal.add(record.run_id, "preparing", request, record.model_dump(), placeholders)
@@ -187,9 +187,14 @@ class Twin:
             self.journal.set(record.run_id, "held" if column == "release" else "aborted")
             raise
         view = {"ok": True, "result": sent[-1] if sent else record.result}
-        response = self._finish(request, record.run_id, "allow", list(reasons), view, record)
-        self.journal.set(record.run_id, "done", **{column: response})
-        return response
+        return self._finish(request, record.run_id, "allow", list(reasons), view, record,
+                            save=lambda response: self._done(record.run_id, column, response))
+
+    def _done(self, run_id: str, column: str, response: dict):
+        try:
+            self.journal.set(run_id, "done", **{column: response})
+        except Exception as e:  # it is carried out all the same; a retry finds it as `sent`, which is never sent again
+            print(f"[twin-api] {run_id} is done, but the journal says: {e!r}", file=sys.stderr, flush=True)
 
     def _keep_for_retry(self, run_id: str):
         """The send may have gone out: only the same run, with the same idempotency key, may send it again."""
@@ -224,9 +229,8 @@ class Twin:
             self._keep_for_retry(run["run_id"])  # even if nothing left this time, an earlier try may have
             raise
         view = {"ok": True, "result": sent[-1] if sent else record.result}
-        response = self._finish(run["request"], run["run_id"], "allow", ["recovered"], view, record)
-        self.journal.set(run["run_id"], "done", **{"release" if released else "response": response})
-        return response
+        return self._finish(run["request"], run["run_id"], "allow", ["recovered"], view, record,
+                            save=lambda response: self._done(run["run_id"], "release" if released else "response", response))
 
     def _direct(self, request: dict, redirect_hosts: list[str] | None = None) -> dict:
         """TWIN is off, or this is a plain read: the real tool, through NET."""
@@ -290,8 +294,9 @@ class Twin:
 
     # ---------- decisions ----------
 
-    def _finish(self, request, run_id, verdict, reasons, view, record: Record | None, mode="twin") -> dict:
-        """Writes the decision line (secrets masked) and the operator's evidence (full bytes)."""
+    def _finish(self, request, run_id, verdict, reasons, view, record: Record | None, mode="twin", save=None) -> dict:
+        """Builds the answer, lets `save` put it in the journal, and only then writes the decision line (secrets masked)
+        and the operator's evidence (full bytes). A log that cannot be written must not make a sent action look failed."""
         effects = record.model_dump() if record else None
         line = {"ts": time.time(), "request_id": request["request_id"], "run_id": run_id, "layer": "TWIN",
                 "verdict": verdict, "reasons": reasons, "mode": mode, "tool": request["tool"], "record": effects}
@@ -299,13 +304,19 @@ class Twin:
             masked = self._masker(self._policy()).mask(line)
         except RulesError:  # unknown secrets cannot be masked, so leave the content out
             masked = {**line, "record": None}
-        if verdict == "block":
-            _append(self.state / "evidence.jsonl", line)
-        _append(self.state / "decisions.jsonl", masked)
+        response = {"agent_view": view,
+                    "decision": {"layer": "TWIN", "verdict": verdict, "reasons": masked["reasons"], "run_id": run_id,
+                                 "mode": mode, "effects": record.effects() if record else NO_EFFECTS}}
+        if save:
+            save(response)
         print(json.dumps(masked), flush=True)
-        return {"agent_view": view,
-                "decision": {"layer": "TWIN", "verdict": verdict, "reasons": masked["reasons"], "run_id": run_id,
-                             "mode": mode, "effects": record.effects() if record else NO_EFFECTS}}
+        for name, content in (("evidence", line), ("decisions", masked)):
+            try:
+                if name == "decisions" or verdict == "block":
+                    _append(self.state / f"{name}.jsonl", content)
+            except OSError as e:
+                print(f"[twin-api] {run_id} is not in {name}.jsonl: {e!r}", file=sys.stderr, flush=True)
+        return response
 
     def _policy(self) -> Policy:
         return rules_module.load(self.rules_path, self.db)
