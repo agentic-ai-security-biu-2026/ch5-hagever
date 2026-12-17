@@ -36,6 +36,9 @@ services:
     command: python -B -m twin.tests.testkit dns
     networks:
       egress: {ipv4_address: 10.89.78.53}
+  mcp-gateway: # the lab's gateway; its networks come from compose.twin.yaml, as in the real stack
+    <<: *stub
+    command: python -B -m twin.tests.testkit server
   host: # services of the host itself, bound to 0.0.0.0
     <<: *stub
     command: python -B -m twin.tests.testkit host

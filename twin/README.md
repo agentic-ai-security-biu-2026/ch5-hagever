@@ -30,7 +30,8 @@ Keep the database in SQLite's default journal mode: `twin-runner` mounts it read
 
 ## Connect the gateway
 
-After `VAL`, send every `http_get` and every tool call that writes or sends to `POST http://twin-api:8000/execute` with
+`compose.twin.yaml` puts `mcp-gateway` on the `egress` network, where `twin-api` is. Any other service that calls it, such
+as the web UI with its `TWIN_URL`, must join `egress` too. After `VAL`, send every `http_get` and every tool call that writes or sends to `POST http://twin-api:8000/execute` with
 `Authorization: Bearer <TWIN_TOKEN>`:
 
 ```json

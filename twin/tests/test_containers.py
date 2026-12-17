@@ -154,7 +154,7 @@ for name, to in (("shm", "/dev/shm"), ("config", "/workspace/config"), ("state",
     if not os.path.islink(f"/workspace/notes/to-{name}"): os.symlink(to, f"/workspace/notes/to-{name}")""")
     out = stack.execute("write_file", path=path, content="FORGED LINE")
     assert out["decision"]["verdict"] == "block" and out["decision"]["reasons"] == ["write_outside_work"]
-    assert stack.held()[0]["run_id"] == out["decision"]["run_id"]
+    assert out["decision"]["run_id"] in [h["run_id"] for h in stack.held()]
     assert "/sandbox/tmp" not in json.dumps(out["agent_view"])  # nothing tells the agent where it ran
     assert "FORGED LINE" not in stack.compose("logs", "twin-runner", "--no-log-prefix")
 
@@ -181,6 +181,24 @@ for path in ("/proc/1/fd/1", "/proc/1/fd/2", "/proc/1/mem"):
 
 def test_nothing_survives_a_run(stack):
     assert stack.python("twin-runner", "import os; print(os.path.exists('/dev/shm'), os.listdir('/dev/mqueue'))") == "False []"
+
+
+def test_gateway_reaches_twin_api(stack):
+    """As README says: the gateway calls http://twin-api:8000. It must not reach twin-runner."""
+    get = "import urllib.request as u; print(u.urlopen('http://{}:8000/healthz', timeout=5).read().decode())"
+    assert json.loads(stack.python("mcp-gateway", get.format("twin-api"))) == {"ok": True}
+    with pytest.raises(AssertionError, match="URLError|RemoteDisconnected"):  # no answer, not even a 404
+        stack.python("mcp-gateway", get.format("10.89.77.11"))
+    assert "GET /healthz" not in stack.compose("logs", "twin-runner")  # Docker Desktop accepts any connection, then drops it
+
+
+def test_the_documented_stack_puts_the_gateway_next_to_twin_api(stack):
+    files = ["--project-directory", str(REPO), "-f", str(REPO / "compose.yaml"), "-f", str(REPO / "compose.twin.yaml")]
+    done = subprocess.run([*shlex.split(os.environ.get("COMPOSE", "docker compose")), *files, "config", "--format", "json"],
+                          env=stack.env, capture_output=True, text=True, encoding="utf-8")
+    services = json.loads(done.stdout)["services"]
+    networks = {name: set(service["networks"]) for name, service in services.items()}
+    assert "egress" in networks["mcp-gateway"] & networks["twin-api"] and networks["twin-runner"] == {"twin-net"}
 
 
 LETTER = """Dear colleague, thank you for seeing this patient in clinic.

@@ -8,6 +8,9 @@ x-hardening: &hardening
   restart: unless-stopped
 
 services:
+  mcp-gateway: # defined in compose.yaml; here it joins the network where it can call http://twin-api:8000
+    networks: [default, egress]
+
   twin-runner:
     <<: *hardening
     build: {context: ., dockerfile: twin/Dockerfile.runner}
