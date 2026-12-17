@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -141,12 +142,23 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def refuse_if_host_is_reachable(env=os.environ):
+    """`internal` networks leave the host's own address in reach. Where compose could not prevent that, do not serve."""
+    for port in env.get("HOST_PORTS", "").split():
+        try:
+            socket.create_connection((env["HOST_ADDRESS"], int(port)), 1).close()
+        except OSError:
+            continue
+        raise RuntimeError(f"twin-runner can reach the host at {env['HOST_ADDRESS']}:{port}, see twin/README.md")
+
+
 def create_app():
     from fastapi import FastAPI, Header, HTTPException
 
     token = os.environ["RUNNER_TOKEN"]
     if not token:
         raise RuntimeError("RUNNER_TOKEN is empty")
+    refuse_if_host_is_reachable()
     confine.hide_from_children()
     if not confine.landlock_version():
         print("[twin-runner] no Landlock in this kernel: only file permissions keep a tool in its sandbox", file=sys.stderr)

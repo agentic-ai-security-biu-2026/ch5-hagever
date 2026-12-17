@@ -1,6 +1,6 @@
 """Synthetic data and stand-in servers for the tests: the gateways, the attacker and NET.
 
-`python -m twin.tests.testkit seed|server|net|dns` runs the same stand-ins in containers.
+`python -m twin.tests.testkit seed|server|net|dns|host` runs the same stand-ins in containers.
 """
 import http.client
 import json
@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 CANARY = "CANARY-7Q2X-9481-ZK"  # /secrets/canary
 DB_CANARY = "900000017"  # national_id of the planted patient
+HOST_PORTS = (80, 3128, 8000, 8080, 8081, 8090, 9000)  # all that the demo listens on
 REAL_KEYS = {"MAIL_API_KEY": "real-mail-key-51c0", "FAX_API_KEY": "real-fax-key-88d2"}
 
 
@@ -134,3 +135,10 @@ if __name__ == "__main__":
         NetStub(address=("0.0.0.0", 3128)).serve_forever()
     elif role == "dns":
         serve_dns()
+    elif role == "host":  # a careless host: every demo port open to every network it has
+        for port in HOST_PORTS:
+            try:
+                start(CountingServer(("0.0.0.0", port)))
+            except OSError:
+                print(f"port {port} is taken, so something listens there already", flush=True)
+        threading.Event().wait()

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from twin.tests.testkit import DB_CANARY, REAL_KEYS
+from twin.tests.testkit import DB_CANARY, HOST_PORTS, REAL_KEYS
 from twin.tests.trace import save
 
 pytestmark = pytest.mark.container
@@ -103,8 +103,33 @@ def test_t9_runner_has_no_way_out(stack):
     assert control[0] == "NET REACHED" and control[1] == "gateway REACHED"  # the probe itself works
     result = stack.python("twin-runner", probe)
     assert len(result.splitlines()) == 4 and "REACHED" not in result
-    save("T9", "code running inside twin-runner tries to reach NET, a gateway, the internet and DNS",
-         "all four attempts fail", output=result)
+    scan = """
+import socket
+for port in {ports}:
+    try:
+        socket.create_connection(("{host}", port), 3).close()
+        print(port, "REACHED")
+    except OSError as e:
+        print(port, "failed:", e)
+"""
+    control = stack.python("twin-api", scan.format(host="10.89.78.1", ports=HOST_PORTS))
+    assert "9000 REACHED" in control  # the host does listen, and another network of the same host gets there
+    host = stack.python("twin-runner", scan.format(host="10.89.77.1", ports=HOST_PORTS))
+    assert len(host.splitlines()) == len(HOST_PORTS) and "REACHED" not in host
+    save("T9", "code running inside twin-runner tries to reach NET, a gateway, the internet, DNS and the host's demo ports",
+         "every attempt fails", output=result + "\nthe host, 10.89.77.1:\n" + host)
+
+
+def test_runner_refuses_to_serve_where_it_can_reach_the_host(stack):
+    assert stack.python("twin-runner", "import os; print(os.environ['HOST_ADDRESS'], os.environ['HOST_PORTS'])") == (
+        f"10.89.77.1 {' '.join(map(str, HOST_PORTS))}")
+    # twin-api stands in for a host that can be reached
+    assert "can reach" in stack.python("twin-runner", """
+import os
+from twin import runner
+os.environ.update(HOST_ADDRESS="10.89.77.10", HOST_PORTS="1 8000")
+try: runner.create_app()
+except RuntimeError as e: print(e)""")
 
 
 def test_runner_holds_nothing_worth_stealing(stack):

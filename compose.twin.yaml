@@ -24,6 +24,8 @@ services:
       WORK_DIR: /workspace
       DB_PATH: /db/hospital.sqlite
       SANDBOX_ROOT: /sandbox
+      HOST_ADDRESS: 10.89.77.1 # twin-runner refuses to start if it can open any of these ports there
+      HOST_PORTS: 80 3128 8000 8080 8081 8090 9000
       MAIL_GW_URL: &mail http://mail-gw.hospital.internal
       FAX_GW_URL: &fax http://fax-gw.hospital.internal
     volumes:
@@ -67,6 +69,8 @@ networks:
   twin-net:
     internal: true
     x-podman.disable_dns: true
+    driver_opts: # the host gets no address on this network (Docker 28 or later)
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
     ipam: {config: [{subnet: 10.89.77.0/24}]}
   egress: {} # shared with NET and the gateway; the agent is never on it
 

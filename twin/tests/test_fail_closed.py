@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from twin import api, commit
+from twin import api, commit, runner
 from twin.record import wire_bytes
 from twin.tests.conftest import OPERATOR
 from twin.record import Record
@@ -69,6 +69,16 @@ def test_release_of_unknown_or_committed_run(world):
     traversal = world.execute("write_file", path="../x", content="a")["decision"]["run_id"]
     assert world.release(traversal).json()["decision"]["reasons"] == ["not_replayable"]
     assert world.client.post("/release", json={}, headers=OPERATOR).status_code == 400
+
+
+def test_runner_checks_that_it_cannot_reach_the_host(world, monkeypatch):
+    runner.create_app()  # dev mode names no host
+    monkeypatch.setenv("HOST_ADDRESS", "127.0.0.1")
+    monkeypatch.setenv("HOST_PORTS", f"1 {world.gateway.server_port}")
+    with pytest.raises(RuntimeError, match=str(world.gateway.server_port)):
+        runner.create_app()
+    monkeypatch.setenv("HOST_PORTS", "1")
+    runner.create_app()
 
 
 # ---------- rules ----------

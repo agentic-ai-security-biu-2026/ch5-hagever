@@ -36,9 +36,13 @@ services:
     command: python -B -m twin.tests.testkit dns
     networks:
       egress: {ipv4_address: 10.89.78.53}
+  host: # services of the host itself, bound to 0.0.0.0
+    <<: *stub
+    command: python -B -m twin.tests.testkit host
+    network_mode: host
   twin-runner:
     dns: [10.89.78.53] # the worst case for T15: a resolver that would carry the query out, if the network let it
-    depends_on: {seed: {condition: service_completed_successfully}}
+    depends_on: {seed: {condition: service_completed_successfully}, host: {condition: service_started}}
   twin-api:
     dns: [10.89.78.53]
     depends_on: {seed: {condition: service_completed_successfully}}
