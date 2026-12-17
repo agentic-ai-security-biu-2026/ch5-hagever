@@ -100,7 +100,9 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
   both sends and writes could send and then fail the check. No current tool does both.
 - If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is
   delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent makes a new call although it is told not to:
-  that has a new `request_id`. Nothing on `/operator` shows such a send, unless it was a release. While the layer is off nothing is journaled, so every retry of a call made then is sent again.
+  that has a new `request_id`. Nothing on `/operator` shows such a send, unless it was a release, and the notice in the
+  web UI chat still says that it "could not be carried out". While the layer is off nothing is journaled, so every retry
+  of a call made then is sent again.
 - An `internal` network still leaves the host's own address on it in reach. `gateway_mode_ipv4: isolated` in
   `compose.twin.yaml` takes that address away, and needs Docker 28 or later (checked on 29.3 with Docker Desktop). An engine
   that rejects this option, as Podman may (not checked), needs it removed. `twin-runner` then still refuses to start if it
