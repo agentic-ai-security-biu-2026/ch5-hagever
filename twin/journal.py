@@ -23,7 +23,9 @@ class Journal:
         self._db.execute("""CREATE TABLE IF NOT EXISTS runs (
             run_id TEXT PRIMARY KEY, request_id TEXT, created REAL, state TEXT,
             request TEXT, record TEXT, placeholders TEXT,
-            sent TEXT, response TEXT, release TEXT)""")
+            sent TEXT, response TEXT, release TEXT, failure TEXT)""")
+        if "failure" not in [c["name"] for c in self._db.execute("PRAGMA table_info(runs)")]:
+            self._db.execute("ALTER TABLE runs ADD COLUMN failure TEXT")
 
     def _query(self, sql, args=()) -> list[sqlite3.Row]:
         with self._lock:
@@ -31,15 +33,18 @@ class Journal:
 
     def add(self, run_id, state, request: dict, record: dict, placeholders: dict, response: dict | None = None):
         self._query("DELETE FROM runs WHERE created < ?", (time.time() - KEEP_SECONDS,))
-        self._query("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+        self._query("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (run_id, request["request_id"], time.time(), state, json.dumps(request), json.dumps(record),
-                     json.dumps(placeholders), None, json.dumps(response), None))
+                     json.dumps(placeholders), None, json.dumps(response), None, None))
 
     def set(self, run_id, state, **fields):
         """`fields` are column names chosen by this package, never by a request."""
         names = "".join(f", {name} = ?" for name in fields)
         self._query(f"UPDATE runs SET state = ?{names} WHERE run_id = ?",
                     (state, *map(json.dumps, fields.values()), run_id))
+
+    def release_failed(self, run_id, reasons: list[str]):
+        self._query("UPDATE runs SET failure = ? WHERE run_id = ?", (json.dumps(reasons), run_id))
 
     def get(self, run_id) -> dict | None:
         return self._one("run_id = ?", run_id)

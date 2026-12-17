@@ -70,5 +70,10 @@ def test_notice_and_release(world, monkeypatch, tmp_path):
         assert released["decision"]["verdict"] == "allow"
     assert len(world.gateway.requests) == 1 and ui.get("/operator/api/held").json() == {"held": []}
     assert ui.post("/operator/api/release", json={"run_id": "tw-none"}).status_code == 404
+
+    run_id = world.execute("write_file", path="../x", content="a")["decision"]["run_id"]
+    refused = ui.post("/operator/api/release", json={"run_id": run_id}).json()
+    assert "NOT saved" in refused["agent_view"]["error"]  # what the page shows
+    assert "release_failed:not_replayable" in ui.get("/operator/api/held").json()["held"][0]["reasons"]
     server.should_exit = True
     agent.shutdown()

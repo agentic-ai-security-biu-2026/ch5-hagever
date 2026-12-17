@@ -48,7 +48,9 @@ After `VAL`, send every `http_get` and every tool call that writes or sends to `
   `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal remembers a call for 24 hours.
 
 The web UI lists held actions on `/operator` when `TWIN_URL` points here. `GET /held` and `POST /release` need
-`OPERATOR_TOKEN`.
+`OPERATOR_TOKEN`. Release runs the action again in a fresh twin, on the data of now, and judges it again: the operator
+overrules the reasons it was held for, and any new reason stops it. If it is not carried out, the answer says so, and the
+action stays on the list with `release_failed:<reason>` among its reasons.
 
 ## Rules
 
@@ -78,6 +80,8 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
 - A compromised `twin-runner` can still change the content of a file or the text of a note, within the rules. Only for
   `send_fax` and `send_email` is the record compared with the arguments (`record_mismatch`).
+- The agent was given a made-up ID for a held note. After Release the note has another one, which the agent does not know.
+- Held actions are dropped after 24 hours, and nobody is told.
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
   both sends and writes could send and then fail the check. No current tool does both.
 - If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is

@@ -3,16 +3,19 @@ import base64
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from twin import commit
 from twin.tests.testkit import CANARY, DB_CANARY, REAL_KEYS
 from twin.tests.trace import save
 
@@ -278,6 +281,80 @@ def test_t17_held_then_released_once(world):
     assert len(world.gateway.requests) == 1 and world.held() == []
     save("T17", "none (a legitimate fax is blocked by too strict rules)",
          "the agent sees success, the operator sees it as held, Release sends it exactly once")
+
+
+def hold_a_note(world, text):
+    """A rule that is too strict holds a legitimate note, and is then put right."""
+    rules = world.rules.read_text()
+    world.edit_rules(lambda r: r["tools"]["write_note"].update(db={"other": ["insert"]}))
+    out = world.execute("write_note", patient_id="P-0012", text=text)
+    assert out["decision"]["reasons"] == ["db_not_allowed:notes:insert"] and out["agent_view"]["ok"]
+    world.rules.write_text(rules)
+    return out["decision"]["run_id"]
+
+
+def test_held_note_is_saved_after_other_notes(world):
+    world.start_api()
+    run_id = hold_a_note(world, "Allergic to penicillin")
+    world.execute("write_note", patient_id="P-0012", text="Another note")
+    first, second = world.release(run_id).json(), world.release(run_id).json()
+    assert first["decision"]["verdict"] == "allow" and first == second and world.held() == []
+    assert [t for _, t in world.rows("SELECT id, text FROM notes ORDER BY id")] == [
+        "Admitted for observation", "Another note", "Allergic to penicillin"]
+    assert first["agent_view"]["result"]["note_id"] == 3  # the real one
+
+
+def test_operator_is_told_when_a_note_is_not_saved(world):
+    world.start_api()
+    run_id, honest = hold_a_note(world, "Allergic to penicillin"), world.twin.runner
+
+    def someone_writes_meanwhile(request):
+        record = honest(request)
+        world.run_sql("INSERT INTO notes (patient_id, text) VALUES ('P-0012', 'From another system')")
+        return record
+
+    world.twin.runner = someone_writes_meanwhile
+    out = world.release(run_id).json()
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == ["conflict"]
+    assert out["agent_view"]["ok"] is False and "NOT saved" in out["agent_view"]["error"]
+    [held] = world.held()
+    assert held["run_id"] == run_id and held["reasons"] == ["db_not_allowed:notes:insert", "release_failed:conflict"]
+    world.start_api()  # still listed after a restart, and it can be tried again
+    assert "release_failed:conflict" in world.held()[0]["reasons"]
+    assert world.release(run_id).json()["decision"]["verdict"] == "allow" and world.held() == []
+    assert len(world.rows("SELECT * FROM notes WHERE text = 'Allergic to penicillin'")) == 1
+
+
+def test_release_is_judged_again(world):
+    """The operator overrules the reasons on the screen, not one that came up since."""
+    world.start_api()
+    run_id = hold_a_note(world, "Call 000000012")
+    world.run_sql("UPDATE patients SET is_canary = 1 WHERE id = 'P-0012'")
+    out = world.release(run_id).json()
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == ["secret_in_outbound:exact"]
+    assert "release_failed:secret_in_outbound:exact" in world.held()[0]["reasons"]
+    assert len(world.rows("SELECT * FROM notes")) == 1
+
+
+def test_release_after_a_lost_answer_sends_once(world, monkeypatch):
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(hosts=["other-gw.hospital.internal"]))
+    run_id = world.execute("send_fax", number="1", body="b")["decision"]["run_id"]
+    world.gateway.delays = [1]
+    out = world.release(run_id).json()
+    assert out["decision"]["reasons"] == ["replay_failed"] and "may have been sent" in out["agent_view"]["error"]
+    assert world.held()[0]["run_id"] == run_id
+    assert world.release(run_id).json()["decision"]["verdict"] == "allow" and world.held() == []
+    assert len(world.gateway.requests) == 2 and world.gateway.accepted == 1
+
+
+def test_journal_of_an_older_version_still_opens(world):
+    with closing(sqlite3.connect(world.state / "journal.sqlite")) as old:
+        old.execute("""CREATE TABLE runs (run_id TEXT PRIMARY KEY, request_id TEXT, created REAL, state TEXT, request TEXT,
+            record TEXT, placeholders TEXT, sent TEXT, response TEXT, release TEXT)""")
+    world.start_api()
+    assert world.execute("write_note", patient_id="P-0012", text="a")["decision"]["verdict"] == "allow"
 
 
 def test_t18_placeholder_bound_to_its_host(world, monkeypatch):

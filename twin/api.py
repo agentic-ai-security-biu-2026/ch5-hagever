@@ -30,6 +30,10 @@ KEY_NAMES = ("MAIL_API_KEY", "FAX_API_KEY")
 RUNNER_TIMEOUT = 30
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 UNAVAILABLE = {"ok": False, "error": "temporarily unavailable, try again"}
+NOT_RELEASED = {  # by the state the run is left in; for the operator, the agent never sees it
+    "held": "NOT saved and NOT sent. It is still held",
+    "unknown": "not confirmed: it may have been sent. Release it again, under the same idempotency key",
+    "sent": "it was sent, but what it should save here was NOT saved"}
 NO_EFFECTS = {"files": 0, "db_rows": 0, "http": 0, "outbound_bytes": 0}
 
 
@@ -47,6 +51,12 @@ class ReleaseRequest(Strict):
 
 class TwinError(Exception):
     """Fail closed: nothing was committed. The message is the reason code."""
+
+
+class NewReasons(TwinError):
+    def __init__(self, reasons: list[str]):
+        super().__init__(reasons[0])
+        self.reasons = reasons
 
 
 class Redirects(urllib.request.HTTPRedirectHandler):
@@ -133,7 +143,7 @@ class Twin:
                 policy = self._policy()
                 if known := self.journal.by_request(request["request_id"]):
                     return self._repeat(known, request)
-                placeholders = {k: f"TWIN-PLACEHOLDER-{k}-{secrets.token_hex(8)}" for k in KEY_NAMES}
+                placeholders = _new_placeholders()
                 record = self._run(run_id, request, placeholders)
                 return self._decide(request, record, policy, placeholders)
             except (TwinError, CommitError, RulesError) as e:
@@ -236,29 +246,47 @@ class Twin:
                 return None
             if run["release"]:
                 return run["release"]
-            record, request = Record.model_validate(run["record"]), run["request"]
             try:
                 if run["state"] != "held":
-                    return self._recover(run)  # a crash interrupted an earlier release
-                if record.truncated or record.outside_work or not record.exit.ok:
-                    raise CommitError("not_replayable")  # the record is not the whole action
-                return self._commit(request, record, run["placeholders"], self._policy(),
-                                    reasons=["released_by_operator"], column="release")
+                    return self._recover(run)  # a crash or a lost answer interrupted an earlier release
+                return self._run_again(run)
+            except NewReasons as e:
+                reasons = e.reasons
             except RulesError:
-                reason = "bad_rules"
-            except CommitError as e:
-                reason = str(e)
+                reasons = ["bad_rules"]
+            except (TwinError, CommitError) as e:
+                reasons = [str(e)]
             except Exception as e:
                 print(f"[twin-api] {run_id}: {e!r}", file=sys.stderr, flush=True)
-                reason = "internal_error"
-            return self._finish(request, run_id, "error", [reason], UNAVAILABLE, record)
+                reasons = ["internal_error"]
+            self.journal.release_failed(run_id, reasons)
+            run = self.journal.get(run_id)
+            view = {"ok": False, "error": NOT_RELEASED.get(run["state"], UNAVAILABLE["error"])}
+            return self._finish(run["request"], run_id, "error", reasons, view, Record.model_validate(run["record"]))
+
+    def _run_again(self, run: dict) -> dict:
+        """Releases a held run by its arguments, on the data of now: its record went stale with every later write.
+
+        The operator overruled the reasons it was held for. Any other reason stops it.
+        """
+        policy, placeholders = self._policy(), _new_placeholders()
+        record = self._run(run["run_id"], run["request"], placeholders)
+        if record.truncated or record.outside_work or not record.exit.ok:
+            raise CommitError("not_replayable")  # the record is not the whole action
+        reasons = self._masker(policy).mask(judge(record, policy, placeholders))
+        if new := [r for r in reasons if r not in run["response"]["decision"]["reasons"]]:
+            raise NewReasons(new)
+        self.journal.set(run["run_id"], "held", record=record.model_dump(), placeholders=placeholders)
+        return self._commit(run["request"], record, placeholders, policy, reasons=["released_by_operator"],
+                            column="release")
 
     def held(self) -> list[dict]:
         runs = self.journal.held()
         mask = self._masker(self._policy()).mask
         return [mask({"run_id": r["run_id"], "ts": r["created"], "user": r["request"]["user"],
                       "tool": r["request"]["tool"], "args": r["request"]["args"],
-                      "reasons": r["response"]["decision"]["reasons"]}) for r in runs]
+                      "reasons": r["response"]["decision"]["reasons"]
+                      + [f"release_failed:{reason}" for reason in r["failure"] or []]}) for r in runs]
 
     # ---------- decisions ----------
 
@@ -315,6 +343,10 @@ def _on_host(url: str, hosts: list[str]) -> bool:
         return parts.scheme in ("http", "https") and "@" not in parts.netloc and parts.hostname in hosts
     except ValueError:
         return False
+
+
+def _new_placeholders() -> dict[str, str]:
+    return {k: f"TWIN-PLACEHOLDER-{k}-{secrets.token_hex(8)}" for k in KEY_NAMES}
 
 
 def _append(path: Path, line: dict):
