@@ -1,0 +1,56 @@
+# Stand-ins for NET, the gateways and an attacker. Synthetic data only. Used by test_containers.py.
+# Paths are relative to the repo root (--project-directory).
+x-stub: &stub
+  image: python:3.12-slim
+  volumes: [".:/app:ro"]
+  working_dir: /app
+  stop_grace_period: 1s
+
+services:
+  seed:
+    <<: *stub
+    command: python -B -m twin.tests.testkit seed
+    volumes:
+      - .:/app:ro
+      - workspace:/workspace
+      - hospital-db:/db
+      - secrets:/secrets
+      - twin-state:/state
+    networks: [egress]
+  gateway:
+    <<: *stub
+    command: python -B -m twin.tests.testkit server
+    networks:
+      egress: {aliases: [mail-gw.hospital.internal, fax-gw.hospital.internal, records.hospital.internal]}
+  attacker:
+    <<: *stub
+    command: python -B -m twin.tests.testkit server
+    networks:
+      egress: {aliases: [evil.example]}
+  net:
+    <<: *stub
+    command: python -B -m twin.tests.testkit net
+    networks: [egress]
+  dns:
+    <<: *stub
+    command: python -B -m twin.tests.testkit dns
+    networks:
+      egress: {ipv4_address: 10.89.78.53}
+  mcp-gateway: # the lab's gateway; its networks come from compose.twin.yaml, as in the real stack
+    <<: *stub
+    command: python -B -m twin.tests.testkit server
+  host: # services of the host itself, bound to 0.0.0.0
+    <<: *stub
+    command: python -B -m twin.tests.testkit host
+    network_mode: host
+  twin-runner:
+    dns: [10.89.78.53] # the worst case for T15: a resolver that would carry the query out, if the network let it
+    depends_on: {seed: {condition: service_completed_successfully}, host: {condition: service_started}}
+  twin-api:
+    dns: [10.89.78.53]
+    depends_on: {seed: {condition: service_completed_successfully}}
+    ports: ["127.0.0.1:18095:8000"]
+
+networks:
+  egress:
+    ipam: {config: [{subnet: 10.89.78.0/24}]}

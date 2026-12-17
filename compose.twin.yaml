@@ -1,0 +1,84 @@
+# TWIN: two containers and one internal network. See twin/README.md.
+#   docker compose -f compose.yaml -f compose.twin.yaml up -d --build
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  mcp-gateway: # defined in compose.yaml; here it joins the network where it can call http://twin-api:8000
+    networks: [default, egress]
+
+  twin-runner:
+    <<: *hardening
+    build: {context: ., dockerfile: twin/Dockerfile.runner}
+    user: "10002:10002"
+    pids_limit: 64
+    mem_limit: 512m
+    tmpfs: ["/sandbox:size=256m,mode=1777"]
+    ipc: none # no /dev/shm, so nothing survives a run
+    networks:
+      twin-net: {ipv4_address: 10.89.77.11}
+    dns: [127.0.0.1] # no resolver at all, on top of the internal network (W1)
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN in .env}
+      WORK_DIR: /workspace
+      DB_PATH: /db/hospital.sqlite
+      SANDBOX_ROOT: /sandbox
+      HOST_ADDRESS: 10.89.77.1 # twin-runner refuses to start if it can open any of these ports there
+      HOST_PORTS: 80 3128 8000 8080 8081 8090 9000
+      MAIL_GW_URL: &mail http://mail-gw.hospital.internal
+      FAX_GW_URL: &fax http://fax-gw.hospital.internal
+    volumes:
+      - workspace:/workspace:ro
+      - hospital-db:/db:ro
+
+  twin-api:
+    <<: *hardening
+    build: {context: ., dockerfile: twin/Dockerfile.api}
+    user: "10001:10001"
+    tmpfs: [/tmp]
+    networks:
+      twin-net: {ipv4_address: 10.89.77.10}
+      egress: {}
+    depends_on: [twin-runner]
+    environment:
+      TWIN_TOKEN: ${TWIN_TOKEN:?set TWIN_TOKEN in .env}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN in .env}
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:?set OPERATOR_TOKEN in .env}
+      MAIL_API_KEY: ${MAIL_API_KEY:?set MAIL_API_KEY in .env}
+      FAX_API_KEY: ${FAX_API_KEY:?set FAX_API_KEY in .env}
+      TWIN_RUNNER: http://10.89.77.11:8000
+      HTTP_PROXY: &net ${NET_PROXY:?set NET_PROXY to the address of NET}
+      HTTPS_PROXY: *net
+      WORK_DIR: /workspace
+      DB_PATH: /db/hospital.sqlite
+      RULES_PATH: /rules/rules.json
+      LAYER_STATE_DIR: /layers
+      TWIN_STATE_DIR: /state
+      MAIL_GW_URL: *mail
+      FAX_GW_URL: *fax
+    volumes:
+      - workspace:/workspace
+      - hospital-db:/db
+      - twin-state:/state
+      - secrets:/secrets:ro
+      - ./twin/rules:/rules:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+networks:
+  twin-net:
+    internal: true
+    x-podman.disable_dns: true
+    driver_opts: # the host gets no address on this network (Docker 28 or later)
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam: {config: [{subnet: 10.89.77.0/24}]}
+  egress: {} # shared with NET and the gateway; the agent is never on it
+
+volumes:
+  workspace:
+  hospital-db:
+  secrets:
+  twin-state:

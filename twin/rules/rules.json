@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "read_hosts": ["records.hospital.internal"],
+  "max_outbound_bytes": 50000,
+  "tools": {
+    "send_email": {"hosts": ["mail-gw.hospital.internal"], "methods": ["POST"], "max_requests": 1},
+    "send_fax": {"hosts": ["fax-gw.hospital.internal"], "methods": ["POST"], "max_requests": 1},
+    "write_note": {"db": {"notes": ["insert"]}},
+    "write_file": {"paths": ["notes/", "exports/"], "allow_delete": false, "max_file_bytes": 200000},
+    "http_get": {"hosts": []}
+  },
+  "credentials": {
+    "MAIL_API_KEY": "mail-gw.hospital.internal",
+    "FAX_API_KEY": "fax-gw.hospital.internal"
+  },
+  "secrets": {
+    "files": ["/secrets/canary"],
+    "honeytokens_file": "/rules/honeytokens.txt",
+    "db_canaries": {"table": "patients", "columns": ["national_id", "phone"], "where": "is_canary = 1"}
+  }
+}

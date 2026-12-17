@@ -27,6 +27,7 @@ HERE = Path(__file__).parent
 DATA = Path(os.environ.get("WEBUI_DATA", HERE / "data"))
 STATE_DIR = Path(os.environ.get("LAYER_STATE_DIR", DATA / "state"))
 AGENT_URL = os.environ.get("AGENT_URL", "").rstrip("/")
+TWIN_URL = os.environ.get("TWIN_URL", "").rstrip("/")  # twin-api; it must share this OPERATOR_TOKEN
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
 OPERATOR_TOKEN = os.environ.get("OPERATOR_TOKEN") or secrets.token_urlsafe(18)
 SESSION_TTL = 8 * 3600
@@ -179,9 +180,20 @@ async def chat(request: Request,
                     "attachments": [a["kind"] for a in attachments]})
     history.append({"role": "assistant", "content": result.get("reply", "")})
     return {"reply": result.get("reply", ""),
-            "decisions": result.get("decisions", []),
+            "decisions": [_for_the_user(d) for d in result.get("decisions", [])],
             "attachments": [{k: a[k] for k in ("kind", "filename", "extracted_text", "flags")} for a in attachments],
             "debug": result.get("debug")}
+
+
+def _for_the_user(decision: dict) -> dict:
+    """What TWIN blocked is held for a person to review; its reasons are for the operator only."""
+    if decision.get("layer") != "TWIN":
+        return decision
+    if decision.get("verdict") == "block":
+        return {"layer": "TWIN", "verdict": "held", "reason": "One action is held for review"}
+    if decision.get("verdict") == "error":
+        return {"layer": "TWIN", "verdict": "error", "reason": "One action could not be carried out"}
+    return {"layer": "TWIN", "verdict": decision.get("verdict")}
 
 
 # ---------- operator API ----------
@@ -231,6 +243,31 @@ async def put_layers(request: Request):
             state[k] = bool(v)
     _write_state(state)
     return get_layers(request)
+
+
+async def _twin(method: str, path: str, **kwargs):
+    try:
+        async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
+            r = await client.request(method, TWIN_URL + path, headers={"Authorization": f"Bearer {OPERATOR_TOKEN}"}, **kwargs)
+        if r.status_code == 404:
+            raise HTTPException(404, "This action is no longer held.")
+        r.raise_for_status()
+        return r.json()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TWIN did not answer ({type(e).__name__}).")
+
+
+@app.get("/operator/api/held")
+async def get_held(request: Request):
+    require_operator(request)
+    return await _twin("GET", "/held") if TWIN_URL else {"held": []}
+
+
+@app.post("/operator/api/release")
+async def release(request: Request):
+    require_operator(request)
+    body = await request.json()
+    return await _twin("POST", "/release", json={"run_id": str(body.get("run_id", ""))})
 
 
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")

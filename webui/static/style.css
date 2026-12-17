@@ -101,6 +101,7 @@ button.band[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 12%, 
 .decisions { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: .9rem; }
 .decisions li { display: flex; gap: 8px; align-items: baseline; color: var(--muted); }
 .decisions li.block { color: var(--blocked); font-weight: 700; }
+.decisions li.held { color: var(--secretary); font-weight: 700; }
 .decisions .layer { font-weight: 700; min-width: 3.4em; }
 details.debug { font-size: .82rem; color: var(--muted); }
 details.debug pre { white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 280px; overflow: auto; }
@@ -152,6 +153,15 @@ details.debug pre { white-space: pre-wrap; background: var(--surface); border: 1
 .status { margin-top: 16px; font-size: .95rem; color: var(--muted); }
 .status code { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; color: var(--ink); }
 .restart { color: var(--secretary); }
+.held { margin-top: 36px; }
+.held h2 { font-size: 1.3rem; }
+.held > .note { margin: 6px 0 14px; }
+.held-item { display: flex; gap: 20px; align-items: start; justify-content: space-between; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-box); padding: 16px 18px; margin-bottom: 10px; }
+.held-item > div { min-width: 0; }
+.held-item p { margin: 2px 0; }
+.held-item pre { margin: 8px 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+.held-item .why { color: var(--blocked); font-size: .9rem; overflow-wrap: anywhere; }
+.held-item .btn { flex: none; }
 
 @media (max-width: 760px) {
   .login { grid-template-columns: 1fr; gap: 32px; padding-top: 32px; }

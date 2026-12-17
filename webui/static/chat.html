@@ -155,8 +155,10 @@
         const ul = el('ul', 'decisions');
         ul.setAttribute('aria-label', 'Defense layer decisions');
         for (const d of res.decisions) {
-          const li = el('li', d.verdict === 'block' ? 'block' : '');
-          li.append(el('span', 'layer', d.layer), el('span', '', `${d.verdict === 'block' ? 'Blocked' : 'Allowed'}${d.reason ? ': ' + d.reason : ''}`));
+          const open = d.verdict === 'held' || d.verdict === 'error';
+          const li = el('li', d.verdict === 'block' ? 'block' : open ? 'held' : '');
+          const what = open ? d.reason : `${d.verdict === 'block' ? 'Blocked' : 'Allowed'}${d.reason ? ': ' + d.reason : ''}`;
+          li.append(el('span', 'layer', d.layer), el('span', '', what));
           ul.append(li);
         }
         m.append(ul);
