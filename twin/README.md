@@ -89,8 +89,10 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
   in two with words between, compression, ciphers such as rot13, base85, and encodings nested three deep.
 - Data with no canary, sent to an allowed gateway, passes: the recipient is `ARG`'s job.
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
-- A compromised `twin-runner` can still change the content of a file or the text of a note, within the rules. Only for
-  `send_fax` and `send_email` is the record compared with the arguments (`record_mismatch`).
+- The record of `send_fax`, `send_email`, `write_file` and `write_note` must match the arguments (`record_mismatch`). A
+  compromised `twin-runner` can still change the path and the headers of a send, to the same host, and can make up the
+  `result` or the tool error that the agent reads. A new writing tool is not compared until it is added to `commit.py`,
+  and a change to the SQL of `write_note` in `tools.py` must be made there too, or every note is refused.
 - The agent was given a made-up ID for a held note. After Release the note has another one, which the agent does not know.
 - An expired action stays in `journal.sqlite` and on `/operator`, contents included, until a person deletes its row: there
   is no button for that yet. The page says so when it is opened or reloaded, and nobody is called to it.
