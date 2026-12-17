@@ -78,6 +78,12 @@ def stack(tmp_path_factory):
                 time.sleep(1)
         else:
             raise AssertionError(s.compose("logs", "twin-api", "twin-runner"))
+        s.python("twin-api", """
+import socket, time
+for _ in range(60):
+    try: socket.create_connection(("10.89.77.11", 8000), 1); break
+    except OSError: time.sleep(0.5)
+else: raise SystemExit("twin-runner is not up")""")
         yield s
     finally:
         s.compose("down", "-v", check=False)
@@ -199,6 +205,26 @@ def test_the_documented_stack_puts_the_gateway_next_to_twin_api(stack):
     services = json.loads(done.stdout)["services"]
     networks = {name: set(service["networks"]) for name, service in services.items()}
     assert "egress" in networks["mcp-gateway"] & networks["twin-api"] and networks["twin-runner"] == {"twin-net"}
+
+
+def test_state_files_are_for_twin_api_only(stack):
+    """journal.sqlite holds blocked runs in full, like evidence.jsonl. A journal from an older version is closed too."""
+    assert stack.execute("write_file", path="config/app.json", content="{}")["decision"]["verdict"] == "block"
+    modes = json.loads(stack.python("twin-api", """
+import json, os, pathlib, sqlite3
+from twin.journal import Journal
+old = pathlib.Path("/state/old.sqlite")
+sqlite3.connect(old).close(); old.chmod(0o644)
+Journal(old)
+wal = pathlib.Path("/state/wal.sqlite")
+Journal(wal)._db.execute("PRAGMA journal_mode=WAL")  # not what twin-api uses, but the mode must carry over
+keep = Journal(wal); keep.set("x", "y"); keep.add("r", "held", {"request_id": "r"}, {}, {})
+print(json.dumps({p.name: oct(p.stat().st_mode & 0o777) for p in pathlib.Path("/state").iterdir() if p.is_file()}))
+for p in pathlib.Path("/state").glob("old*"): p.unlink()
+for p in pathlib.Path("/state").glob("wal*"): p.unlink()"""))
+    assert {"journal.sqlite", "old.sqlite", "wal.sqlite", "wal.sqlite-wal", "wal.sqlite-shm", "evidence.jsonl",
+            "decisions.jsonl"} <= modes.keys()
+    assert set(modes.values()) == {"0o600"}, modes
 
 
 LETTER = """Dear colleague, thank you for seeing this patient in clinic.

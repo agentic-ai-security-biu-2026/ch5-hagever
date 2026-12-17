@@ -1,5 +1,6 @@
 """Write-ahead journal of twin runs (W10), held actions included. Readable by twin-api only."""
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -18,6 +19,8 @@ class Journal:
 
     def __init__(self, path: Path):
         self._lock = threading.Lock()
+        os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))  # before SQLite creates it for everyone to read
+        os.chmod(path, 0o600)  # and one from an older version; -journal, -wal and -shm take the mode of this file
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.execute("""CREATE TABLE IF NOT EXISTS runs (

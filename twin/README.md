@@ -60,8 +60,8 @@ table, list that table too. Rules and canaries are read again on every request. 
 start, or answers `error` and commits nothing.
 
 State in `/state`: `decisions.jsonl` (secrets masked, also on stdout), `evidence.jsonl` (full bytes of blocked runs,
-operator only) and `journal.sqlite`. The journal is written first: if a log file cannot be written, the action stands, and
-the gap is reported on stderr. The decision line is on stdout either way.
+operator only) and `journal.sqlite` (held runs in full). All have mode 0600. The journal is written first: if a log file
+cannot be written, the action stands, and the gap is reported on stderr. The decision line is on stdout either way.
 
 ## Test
 
