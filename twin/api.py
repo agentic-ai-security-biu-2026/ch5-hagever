@@ -248,8 +248,10 @@ class Twin:
 
     def release(self, run_id: str) -> dict | None:
         with self.lock:
+            self.journal.expire()
             run = self.journal.get(run_id)
-            if not run or run["response"] is None or (run["state"] == "done" and not run["release"]):
+            if not run or run["response"] is None or run["state"] == "expired" or (
+                    run["state"] == "done" and not run["release"]):
                 return None
             if run["release"]:
                 return run["release"]
@@ -288,12 +290,18 @@ class Twin:
                             column="release")
 
     def held(self) -> list[dict]:
+        if self.lock.acquire(blocking=False):  # else a run is in progress: the list need not wait, and can expire later
+            try:
+                self.journal.expire()
+            finally:
+                self.lock.release()
         runs = self.journal.held()
         mask = self._masker(self._policy()).mask
         return [mask({"run_id": r["run_id"], "ts": r["created"], "user": r["request"]["user"],
                       "tool": r["request"]["tool"], "args": r["request"]["args"],
                       "reasons": r["response"]["decision"]["reasons"]
-                      + [f"release_failed:{reason}" for reason in r["failure"] or []]}) for r in runs]
+                      + [f"release_failed:{reason}" for reason in r["failure"] or []]
+                      + ["expired"] * (r["state"] == "expired")}) for r in runs]
 
     # ---------- decisions ----------
 

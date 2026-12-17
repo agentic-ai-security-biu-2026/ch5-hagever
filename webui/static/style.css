@@ -162,6 +162,8 @@ details.debug pre { white-space: pre-wrap; background: var(--surface); border: 1
 .held-item pre { margin: 8px 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
 .held-item .why { color: var(--blocked); font-size: .9rem; overflow-wrap: anywhere; }
 .held-item .btn { flex: none; }
+.held-item.expired { border-color: var(--blocked); }
+.held .alert { margin: 0 0 14px; padding: 12px 16px; border: 2px solid var(--blocked); border-radius: var(--radius-box); background: var(--surface); color: var(--blocked); font-weight: 700; }
 
 @media (max-width: 760px) {
   .login { grid-template-columns: 1fr; gap: 32px; padding-top: 32px; }
