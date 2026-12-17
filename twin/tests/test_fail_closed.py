@@ -19,6 +19,8 @@ from twin.record import Record
 from twin.tests.testkit import CANARY, DB_CANARY, REAL_KEYS, start
 
 GATEWAY = {"Authorization": "Bearer test-twin-token"}
+UNKNOWN = {"ok": False, "error": "status unknown: it may have been carried out already. Do not retry. "
+                                 "Tell the user, so that a person can check"}
 
 
 def assert_nothing_happened(world, out, before, reason):
@@ -368,6 +370,48 @@ def test_retry_after_a_timeout_sends_one_fax(world, monkeypatch, retries, timeou
     assert len(world.gateway.requests) == 1 + retries
     assert len({r["headers"]["X-Idempotency-Key"] for r in world.gateway.requests}) == 1
     assert world.gateway.accepted == 1
+
+
+def test_agent_is_told_not_to_retry_an_unknown_outcome(world, monkeypatch):
+    """"Try again" would make the agent start a new action, and so a second fax."""
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.gateway.delays = [1]
+    request = world.request("send_fax", number="1", body="once")
+    out = world.send(request)
+    assert out["agent_view"] == UNKNOWN and set(out) == {"agent_view", "decision"}
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == ["replay_failed"]
+
+    # The gateway's own retry fails before anything leaves. The first try may still have got through.
+    proxy, world.twin.committer.proxy = world.twin.committer.proxy, commit.urlsplit("http://127.0.0.1:9")
+    assert world.send(request)["agent_view"] == UNKNOWN
+    rules = world.rules.read_text()
+    world.rules.write_text("{")
+    out = world.send(request)
+    assert out["agent_view"] == UNKNOWN and out["decision"]["reasons"] == ["bad_rules"]
+    world.rules.write_text(rules)
+    other = {**request, "args": {"number": "1", "body": "another"}}  # this one was never begun
+    assert world.send(other)["agent_view"] == api.UNAVAILABLE
+
+    world.twin.committer.proxy = proxy
+    assert world.send(request)["agent_view"]["ok"] and world.gateway.accepted == 1
+
+
+def test_agent_is_told_not_to_retry_what_was_sent(world):
+    """The fax is out and the local part failed: "try again" is wrong here too."""
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(db={"notes": ["delete"]}))
+    world.start_api()
+    honest = world.twin.runner
+    world.twin.runner = lambda request: {**honest(request), "sql": ["DELETE FROM notes"]}
+    assert world.execute("send_fax", number="1", body="once")["agent_view"] == UNKNOWN
+
+
+def test_unreadable_journal_is_an_unknown_outcome(world, monkeypatch):
+    world.start_api()
+    monkeypatch.setattr(world.twin.journal, "by_request", full_disk)
+    out = world.execute("send_fax", number="1", body="b")
+    assert out["agent_view"] == UNKNOWN and out["decision"]["reasons"] == ["internal_error"]
+    assert world.gateway.requests == []
 
 
 def test_retry_after_the_layer_was_switched_off(world, monkeypatch):

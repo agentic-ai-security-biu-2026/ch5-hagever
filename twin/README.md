@@ -44,9 +44,12 @@ as the web UI with its `TWIN_URL`, must join `egress` too. After `VAL`, send eve
   that the success was fake.
 - An `http_get` to a host in `read_hosts` runs for real at once. It follows redirects to other read hosts only, so an
   open redirect on a read host is not a way out.
-- Retry a call with the same `request_id`, after an `error` or a timeout of your own too. A finished call returns its
-  first answer. A send whose outcome is unknown goes out again under the same idempotency key, so a gateway that honours
-  `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal remembers a call for 24 hours.
+- When it is not known whether an action was carried out, `agent_view.error` starts with `status unknown` and tells the
+  agent not to retry. Any other `error` verdict means that nothing happened, and says `try again`.
+- The gateway itself may always retry a call with the same `request_id`, after an `error` or a timeout of your own too. A
+  finished call returns its first answer. A send whose outcome is unknown goes out again under the same idempotency key,
+  so a gateway that honours `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal
+  remembers a call for 24 hours.
 
 The web UI lists held actions on `/operator` when `TWIN_URL` points here. `GET /held` and `POST /release` need
 `OPERATOR_TOKEN`. Release runs the action again in a fresh twin, on the data of now, and judges it again: the operator
@@ -91,8 +94,8 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
   both sends and writes could send and then fail the check. No current tool does both.
 - If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is
-  delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent, told to try again, makes a new call: that
-  has a new `request_id`. While the layer is off nothing is journaled, so every retry of a call made then is sent again.
+  delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent makes a new call although it is told not to:
+  that has a new `request_id`. Nothing on `/operator` shows such a send, unless it was a release. While the layer is off nothing is journaled, so every retry of a call made then is sent again.
 - An `internal` network still leaves the host's own address on it in reach. `gateway_mode_ipv4: isolated` in
   `compose.twin.yaml` takes that address away, and needs Docker 28 or later (checked on 29.3 with Docker Desktop). An engine
   that rejects this option, as Podman may (not checked), needs it removed. `twin-runner` then still refuses to start if it

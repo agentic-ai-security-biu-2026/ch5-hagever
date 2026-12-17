@@ -30,6 +30,8 @@ KEY_NAMES = ("MAIL_API_KEY", "FAX_API_KEY")
 RUNNER_TIMEOUT = 30  # for the whole call, however slowly the answer comes
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 UNAVAILABLE = {"ok": False, "error": "temporarily unavailable, try again"}
+UNKNOWN = {"ok": False, "error": "status unknown: it may have been carried out already. Do not retry. "
+                                 "Tell the user, so that a person can check"}
 NOT_RELEASED = {  # by the state the run is left in; for the operator, the agent never sees it
     "held": "NOT saved and NOT sent. It is still held",
     "unknown": "not confirmed: it may have been sent. Release it again, under the same idempotency key",
@@ -154,7 +156,16 @@ class Twin:
             except Exception as e:  # a bug must not commit anything either
                 print(f"[twin-api] {run_id}: {e!r}", file=sys.stderr, flush=True)
                 reason = "internal_error"
-            return self._finish(request, run_id, "error", [reason], UNAVAILABLE, record)
+            return self._finish(request, run_id, "error", [reason], self._failed_view(request), record)
+
+    def _failed_view(self, request: dict) -> dict:
+        """What the agent is told. A retry of its own is a new action, so "try again" is only for what surely did not happen."""
+        try:
+            run = self.journal.by_request(request["request_id"])
+        except Exception:  # an earlier try of this request may be in there
+            return UNKNOWN
+        begun = run and run["request"] == request and run["state"] in ("sending", "sent", "unknown")
+        return UNKNOWN if begun else UNAVAILABLE
 
     def _run(self, run_id: str, request: dict, placeholders: dict) -> Record:
         raw = self.runner({"run_id": run_id, "tool": request["tool"], "args": request["args"],
