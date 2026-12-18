@@ -46,7 +46,8 @@
 
       <section class="held" aria-labelledby="held-h">
         <h2 id="held-h">Held for review</h2>
-        <p class="note">Actions TWIN blocked. The agent was told they succeeded. Release one to carry it out for real: it is tried once more in the twin, on the data of now, and then done.</p>
+        <p class="note">Actions TWIN blocked. The agent was told they succeeded. Release one to carry it out for real: it is tried once more in the twin, on the data of now, and then done. After 24 hours it can't be released any more.</p>
+        <div id="held-alert" role="alert"></div>
         <div id="held"></div>
         <p class="status" id="held-status" aria-live="polite"></p>
       </section>
@@ -78,6 +79,11 @@
       if (r.status === 401) return;
       const box = $('held');
       const body = await r.json().catch(() => ({}));
+      const isExpired = h => h.reasons.includes('expired');
+      const expired = (body.held || []).filter(isExpired).length;
+      $('held-alert').replaceChildren(...(expired ? [el('p', 'alert',
+        `${expired} held action${expired > 1 ? 's' : ''} expired after 24 hours without being released. `
+        + 'The agent was told of a success. Whatever is still needed must be done another way.')] : []));
       if (!r.ok) { box.replaceChildren(el('p', 'error', body.detail || "Can't list held actions.")); return; }
       if (!body.held.length) { box.replaceChildren(el('p', 'note', 'Nothing is held.')); return; }
       box.replaceChildren(...body.held.map(h => {
@@ -89,6 +95,14 @@
           el('pre', '', Object.entries(h.args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')),
           el('p', 'why', h.reasons.join(', '))
         );
+        if (isExpired(h)) {
+          card.classList.add('expired');
+          text.append(el('p', 'why', h.reasons.includes('release_failed:outcome_unknown')
+            ? 'Expired. A release was tried and may have gone through. Check before you do it again.'
+            : 'Expired. It was NOT carried out.'));
+          card.append(text);
+          return card;
+        }
         const b = el('button', 'btn', 'Release');
         b.type = 'button';
         b.setAttribute('aria-label', `Release ${h.tool} by ${h.user.username || 'unknown user'}`);

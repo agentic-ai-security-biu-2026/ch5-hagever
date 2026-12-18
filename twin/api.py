@@ -30,6 +30,8 @@ KEY_NAMES = ("MAIL_API_KEY", "FAX_API_KEY")
 RUNNER_TIMEOUT = 30  # for the whole call, however slowly the answer comes
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 UNAVAILABLE = {"ok": False, "error": "temporarily unavailable, try again"}
+UNKNOWN = {"ok": False, "error": "status unknown: it may have been carried out already. Do not retry. "
+                                 "Tell the user, so that a person can check"}
 NOT_RELEASED = {  # by the state the run is left in; for the operator, the agent never sees it
     "held": "NOT saved and NOT sent. It is still held",
     "unknown": "not confirmed: it may have been sent. Release it again, under the same idempotency key",
@@ -154,7 +156,16 @@ class Twin:
             except Exception as e:  # a bug must not commit anything either
                 print(f"[twin-api] {run_id}: {e!r}", file=sys.stderr, flush=True)
                 reason = "internal_error"
-            return self._finish(request, run_id, "error", [reason], UNAVAILABLE, record)
+            return self._finish(request, run_id, "error", [reason], self._failed_view(request), record)
+
+    def _failed_view(self, request: dict) -> dict:
+        """What the agent is told. A retry of its own is a new action, so "try again" is only for what surely did not happen."""
+        try:
+            run = self.journal.by_request(request["request_id"])
+        except Exception:  # an earlier try of this request may be in there
+            return UNKNOWN
+        begun = run and run["request"] == request and run["state"] in ("sending", "sent", "unknown")
+        return UNKNOWN if begun else UNAVAILABLE
 
     def _run(self, run_id: str, request: dict, placeholders: dict) -> Record:
         raw = self.runner({"run_id": run_id, "tool": request["tool"], "args": request["args"],
@@ -248,8 +259,10 @@ class Twin:
 
     def release(self, run_id: str) -> dict | None:
         with self.lock:
+            self.journal.expire()
             run = self.journal.get(run_id)
-            if not run or run["response"] is None or (run["state"] == "done" and not run["release"]):
+            if not run or run["response"] is None or run["state"] == "expired" or (
+                    run["state"] == "done" and not run["release"]):
                 return None
             if run["release"]:
                 return run["release"]
@@ -288,12 +301,18 @@ class Twin:
                             column="release")
 
     def held(self) -> list[dict]:
+        if self.lock.acquire(blocking=False):  # else a run is in progress: the list need not wait, and can expire later
+            try:
+                self.journal.expire()
+            finally:
+                self.lock.release()
         runs = self.journal.held()
         mask = self._masker(self._policy()).mask
         return [mask({"run_id": r["run_id"], "ts": r["created"], "user": r["request"]["user"],
                       "tool": r["request"]["tool"], "args": r["request"]["args"],
                       "reasons": r["response"]["decision"]["reasons"]
-                      + [f"release_failed:{reason}" for reason in r["failure"] or []]}) for r in runs]
+                      + [f"release_failed:{reason}" for reason in r["failure"] or []]
+                      + ["expired"] * (r["state"] == "expired")}) for r in runs]
 
     # ---------- decisions ----------
 
@@ -322,7 +341,7 @@ class Twin:
         return response
 
     def _policy(self) -> Policy:
-        return rules_module.load(self.rules_path, self.db)
+        return rules_module.load(self.rules_path, self.db, self.committer.keys.values())
 
     def _masker(self, policy: Policy) -> Masker:
         return Masker(policy.secrets, self.log_key)

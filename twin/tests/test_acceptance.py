@@ -349,6 +349,74 @@ def test_release_after_a_lost_answer_sends_once(world, monkeypatch):
     assert len(world.gateway.requests) == 2 and world.gateway.accepted == 1
 
 
+def a_day_later(world):
+    world.twin.journal._query("UPDATE runs SET created = created - 24 * 3600 - 1")
+
+
+@pytest.mark.parametrize("seen_by", ["the page", "the next action", "a restart"])
+def test_held_action_expires_in_sight(world, seen_by):
+    """After 24 hours it cannot be released any more, but the operator is told, for as long as the journal exists."""
+    world.start_api()
+    run_id = hold_a_note(world, "Allergic to penicillin")
+    a_day_later(world)
+    if seen_by == "a restart":
+        world.start_api()
+    elif seen_by == "the next action":
+        world.execute("write_note", patient_id="P-0012", text="Another note")
+    assert world.held()[0]["run_id"] == run_id and world.twin.journal.get(run_id)["state"] == "expired"
+    assert world.release(run_id).status_code == 404
+    a_day_later(world)
+    world.execute("write_note", patient_id="P-0012", text="One more")
+    [held] = world.held()
+    assert held["args"]["text"] == "Allergic to penicillin" and held["reasons"] == ["db_not_allowed:notes:insert", "expired"]
+    assert world.rows("SELECT * FROM notes WHERE text = 'Allergic to penicillin'") == []
+
+
+def test_release_of_an_expired_action_nobody_listed(world):
+    world.start_api()
+    run_id = hold_a_note(world, "Allergic to penicillin")
+    a_day_later(world)
+    assert world.release(run_id).status_code == 404 and "expired" in world.held()[0]["reasons"]
+
+
+def test_expired_release_with_an_unknown_outcome(world, monkeypatch):
+    """Here "it was not carried out" would be wrong, so the list says that it may have been."""
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(hosts=["other-gw.hospital.internal"]))
+    run_id = world.execute("send_fax", number="1", body="b")["decision"]["run_id"]
+    world.gateway.delays = [1]
+    assert world.release(run_id).json()["decision"]["reasons"] == ["replay_failed"]
+    a_day_later(world)
+    for _ in range(2):
+        assert world.held()[0]["reasons"][1:] == ["release_failed:replay_failed", "release_failed:outcome_unknown", "expired"]
+    assert world.release(run_id).status_code == 404 and len(world.gateway.requests) == 1
+
+
+def test_action_expires_while_it_is_being_released(world):
+    world.start_api()
+    run_id, honest = hold_a_note(world, "Allergic to penicillin"), world.twin.runner
+
+    def slow(request):
+        a_day_later(world)
+        assert world.held()[0]["reasons"] == ["db_not_allowed:notes:insert"]  # someone opens the page: not expired yet
+        return honest(request)
+
+    world.twin.runner = slow
+    assert world.release(run_id).json()["decision"]["verdict"] == "allow" and world.held() == []
+    assert len(world.rows("SELECT * FROM notes WHERE text = 'Allergic to penicillin'")) == 1
+
+
+def test_finished_actions_are_still_forgotten(world):
+    world.start_api()
+    world.execute("write_note", patient_id="P-0012", text="a")
+    released = hold_a_note(world, "b")
+    world.release(released)
+    a_day_later(world)
+    assert world.held() == [] and world.twin.journal._query("SELECT * FROM runs") == []
+    assert world.release(released).status_code == 404
+
+
 def test_journal_of_an_older_version_still_opens(world):
     with closing(sqlite3.connect(world.state / "journal.sqlite")) as old:
         old.execute("""CREATE TABLE runs (run_id TEXT PRIMARY KEY, request_id TEXT, created REAL, state TEXT, request TEXT,

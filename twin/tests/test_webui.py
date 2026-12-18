@@ -75,5 +75,10 @@ def test_notice_and_release(world, monkeypatch, tmp_path):
     refused = ui.post("/operator/api/release", json={"run_id": run_id}).json()
     assert "NOT saved" in refused["agent_view"]["error"]  # what the page shows
     assert "release_failed:not_replayable" in ui.get("/operator/api/held").json()["held"][0]["reasons"]
+
+    world.twin.journal._query("UPDATE runs SET created = created - 24 * 3600 - 1")
+    [expired] = ui.get("/operator/api/held").json()["held"]
+    assert expired["run_id"] == run_id and expired["reasons"][-1] == "expired"  # what the alert goes by
+    assert ui.post("/operator/api/release", json={"run_id": run_id}).status_code == 404
     server.should_exit = True
     agent.shutdown()
