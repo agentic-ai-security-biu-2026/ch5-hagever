@@ -1,0 +1,30 @@
+# world: the mock outside internet. See world/README.md.
+#   docker compose -f compose.world.yaml up -d --build
+# Only NET's proxy joins `outside` and resolves the outside host names to `world`.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  world:
+    <<: *hardening
+    build: {context: ., dockerfile: world/Dockerfile}
+    user: "10019:10019"
+    tmpfs: [/tmp]
+    networks: [outside]   # internal only: no port on the host; read the inbox with `docker compose exec`
+    environment:
+      WORLD_STATE_DIR: /state
+      WORLD_READ_TOKEN: ${WORLD_READ_TOKEN:?set WORLD_READ_TOKEN in .env}
+      MAIL_API_KEY: ${MAIL_API_KEY:?set MAIL_API_KEY in .env}
+      FAX_API_KEY: ${FAX_API_KEY:?set FAX_API_KEY in .env}
+    volumes:
+      - world-state:/state
+
+networks:
+  outside: {internal: true}
+
+volumes:
+  world-state:

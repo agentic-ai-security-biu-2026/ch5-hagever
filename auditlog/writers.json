@@ -1,0 +1,13 @@
+{
+  "GATEWAY": ["ID", "ARG", "TWIN"],
+  "DATA": ["DATA", "ARG"],
+  "TWIN": ["TWIN"],
+  "ENC": ["ENC"],
+  "QUAR": ["QUAR"],
+  "SAN": ["SAN"],
+  "VAL": ["VAL"],
+  "DLP": ["DLP"],
+  "NET": ["NET"],
+  "BOX": ["BOX"],
+  "WEBUI": ["WEBUI"]
+}

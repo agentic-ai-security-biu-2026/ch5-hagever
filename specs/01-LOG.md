@@ -216,7 +216,6 @@ services:
     user: "10011:10011"
     tmpfs: [/tmp]
     networks: [control]
-    ports: ["127.0.0.1:8101:8000"]
     environment:
       LOG_STATE_DIR: /state
       LAYER_STATE_DIR: /layers

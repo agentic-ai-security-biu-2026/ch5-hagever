@@ -63,6 +63,6 @@ One piece per session. Suggested prompt:
 | `webui/app.py` | Send `user_token` and `Authorization: Bearer <GATEWAY_WEBUI_TOKEN>`; `AGENT_URL` points at the gateway; emit switch changes to `LOG`; the log line on `/operator`; the manager's quarantine page; `VAL`'s strikes and approval on `/operator` | Web UI |
 | `webui/data/layers.json` | `ID` becomes `applies: live` | Web UI |
 | `twin/rules/rules.json`, `twin/rules/honeytokens.txt` | Read the planted patient's canary from `phone` only and list the planted national ID as a honeytoken (`02-ENC.md`, section 9) | `TWIN` |
-| `compose.twin.yaml` | `twin-api` joins `control`; add `8101 8103` to `HOST_PORTS`; `mcp-gateway` is replaced by `gateway` | `TWIN` |
+| `compose.twin.yaml` | `twin-api` joins `control`; `mcp-gateway` is replaced by `gateway` (no new `HOST_PORTS`: `log-api` and `quar-api` publish none) | `TWIN` |
 | `auditlog/writers.json`, `auditlog/api.py`, `compose.log.yaml` | New writers `SAN`, `VAL`, `DLP`, `NET`, `BOX`; `GATEWAY` reports only `ID`, `ARG`, `TWIN`; `DATA` may report `ARG` | `LOG` |
 | `layerkit/schema.sql`, `layerkit/seed.py` | Tables `contacts` and `care_team` (`08-ARG.md`, section 3) | Foundation |

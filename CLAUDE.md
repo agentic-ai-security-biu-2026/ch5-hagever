@@ -30,7 +30,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `BOX` | Sandboxed tool runner, Landlock for read/write/exec, no shell, program allowlist | `box-runner` | spec: NET+BOX PDF |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | spec: `specs/09-DLP.md` |
 | `QUAR` | Contact tracing (ours): on any block, quarantine what the attack touched; manager alert; only the manager releases; binds the agent only | `quar-api`, checked in `datatools.py` | spec: `specs/03-QUAR.md` |
-| `LOG` | Foundation. Hash-chained append-only audit log | `log-api` | spec: `specs/01-LOG.md` |
+| `LOG` | Foundation. Hash-chained append-only audit log | `log-api` | **built** on `feat/foundation` (web UI part of §7 not yet) |
 | `ID` | Foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | spec: `specs/05-gateway-agent.md` §5 |
 
 ## Where the specs are
@@ -65,6 +65,12 @@ Each spec: what it prevents (attack table), independence argument, what to build
 3. **Sun 20**: `ARG` (with the Challenge 4 compiler output), `VAL`, `QUAR`.
 4. **Mon 21**: integration; `redteam/run.py` writes `TRACE.md`; VAL ablation (5 versions: one fixed validator, fixed committee of 3, random same model, random diverse raw view, full VAL); independence matrix; benign suite of 20–30 tasks (target >95% success, ≈0% attack success).
 5. **Tue 22**: demo recording, `SCENARIO.md`, README, make public, move to event org, tag `submission-v1`.
+
+## Notes from the build
+
+- Running the default `pytest` rewrites `twin/TRACE-TWIN.md` and `twin/tests/trace.json` (TWIN's tests regenerate them). Do not commit those changes unless you mean to update TWIN's trace: `git checkout -- twin/TRACE-TWIN.md twin/tests/trace.json`.
+- Docker publishes no port for a container whose only network is `internal`. So `log-api`, `quar-api` and `world` publish none; reach them from a container on the same network or with `docker compose exec`.
+- In a Claude Code cloud session, image builds need the session proxy's CA: build a local `python:3.12-slim` that trusts it (never commit that).
 
 ## Rules for every change
 
