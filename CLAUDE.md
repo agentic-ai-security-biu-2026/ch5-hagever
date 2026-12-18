@@ -35,7 +35,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 
 ## Where the specs are
 
-- Branch `docs/specs-enc-log-quar`, folder `specs/`: `README.md`, `00-shared-contract.md` (conventions, `control` network, switches, request envelope + `user_token`, DB schema, `datatools.py`), `01-LOG.md`, `02-ENC.md`, `03-QUAR.md`. Written by Sarel. That branch is behind `main`: merge `main` into it first.
+- On `main`, folder `specs/` (merged in PR #3): `README.md` (index and build order), `00-shared-contract.md` (conventions, `control` network, switches, request envelope + `user_token`, DB schema, `datatools.py`), `01-LOG.md`, `02-ENC.md`, `03-QUAR.md` (by Sarel), `05`–`09` (gateway/agent, SAN, VAL, ARG, DLP).
 - NET and BOX: `~/Downloads/NET and BOX build specifications.pdf` by Yehonatan. **Not in the repo yet.** Convert it to `specs/04-NET-BOX.md` and commit it.
 - `TWIN`: `twin/README.md`, `twin/api.py`, `compose.twin.yaml`, `twin/TRACE-TWIN.md` on `main` (Yehonatan). **Do not change anything under `twin/`** without agreeing with its owner.
 - Team plan: `PLAN.md` on `main`.
