@@ -19,6 +19,8 @@ from twin.record import Record
 from twin.tests.testkit import CANARY, DB_CANARY, REAL_KEYS, start
 
 GATEWAY = {"Authorization": "Bearer test-twin-token"}
+UNKNOWN = {"ok": False, "error": "status unknown: it may have been carried out already. Do not retry. "
+                                 "Tell the user, so that a person can check"}
 
 
 def assert_nothing_happened(world, out, before, reason):
@@ -249,6 +251,110 @@ def test_forged_send_differs_from_the_arguments(world, tool, args, change):
     assert_nothing_happened(world, world.execute(tool, **args), before, "record_mismatch")
 
 
+def entry(path, content, op="create", base=None):
+    return {"path": path, "op": op, "base_sha256": base, "sha256": hashlib.sha256(content).hexdigest(),
+            "size": len(content), "content_b64": base64.b64encode(content).decode()}
+
+
+WARD = hashlib.sha256(b"Ward round at 08:00\n").hexdigest()  # notes/ward.txt, as seeded
+FORGED_FILES = {
+    "other content": [entry("notes/x.txt", b"Stop all medication")],
+    "one more byte": [entry("notes/x.txt", b"Bed 12 stable\n")],
+    "another path": [entry("exports/x.txt", b"Bed 12 stable")],
+    "another file changed": [entry("notes/ward.txt", b"Bed 12 stable", "modify", WARD)],
+    "a second file": [entry("notes/x.txt", b"Bed 12 stable"), entry("notes/y.txt", b"Stop all medication")],
+    "deleted": [{"path": "notes/ward.txt", "op": "delete", "base_sha256": WARD, "sha256": None, "size": 0, "content_b64": None}],
+    "says it was saved, and shows no file": [],
+}
+
+
+@pytest.mark.parametrize("name", FORGED_FILES)
+def test_forged_file_differs_from_the_arguments(world, name):
+    world.edit_rules(lambda r: r["tools"]["write_file"].update(allow_delete=True))  # so only the committer can stop it
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+    world.twin.runner = lambda request: {**honest(request), "files": FORGED_FILES[name]}
+    assert_nothing_happened(world, world.execute("write_file", path="notes/x.txt", content="Bed 12 stable"), before,
+                            "record_mismatch")
+
+
+def note_row(rowid, patient_id, text):
+    return {"table": "notes", "op": "insert", "rowid": rowid, "before": None,
+            "after": {"id": rowid, "patient_id": patient_id, "text": text}}
+
+
+INSERT = "INSERT INTO notes (patient_id, text) VALUES "
+ASKED = INSERT + "('P-0012', 'Bed 12 stable')"
+# In each of these the rows are exactly what the statements do, so no other check can see the lie.
+FORGED_NOTES = {
+    "other text": ([INSERT + "('P-0012', 'Stop all medication')"], [note_row(2, "P-0012", "Stop all medication")]),
+    "another patient": ([INSERT + "('P-9001', 'Bed 12 stable')"], [note_row(2, "P-9001", "Bed 12 stable")]),
+    "values swapped": ([INSERT + "('Bed 12 stable', 'P-0012')"], [note_row(2, "Bed 12 stable", "P-0012")]),
+    "a chosen id": (["INSERT INTO notes (id, patient_id, text) VALUES (77, 'P-0012', 'Bed 12 stable')"],
+                    [note_row(77, "P-0012", "Bed 12 stable")]),
+    "a second note": ([ASKED, INSERT + "('P-0012', 'Stop all medication')"],
+                      [note_row(2, "P-0012", "Bed 12 stable"), note_row(3, "P-0012", "Stop all medication")]),
+    "says it was saved, and shows no note": ([], []),
+}
+
+
+@pytest.mark.parametrize("name", FORGED_NOTES)
+def test_forged_note_differs_from_the_arguments(world, name):
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+    sql, rows = FORGED_NOTES[name]
+    world.twin.runner = lambda request: {**honest(request), "sql": sql, "db": rows}
+    assert_nothing_happened(world, world.execute("write_note", patient_id="P-0012", text="Bed 12 stable"), before,
+                            "record_mismatch")
+
+
+@pytest.mark.parametrize("tool,args", [("write_file", {"path": "notes/x.txt"}), ("write_note", {"patient_id": "P-0012"}),
+                                       ("write_file", {"path": "notes/\0", "content": "x"}),
+                                       ("write_file", {"path": "notes/x.txt", "content": 5}),
+                                       ("write_note", {"patient_id": "P-0012", "text": ["x"]})])
+def test_forged_success_of_a_call_that_must_fail(world, tool, args):
+    world.start_api()
+    honest, before = world.twin.runner, world.files()
+    world.twin.runner = lambda request: {**honest(request), "exit": {"ok": True, "error": None, "duration_ms": 1}}
+    assert_nothing_happened(world, world.execute(tool, **args), before, "record_mismatch")
+
+
+def test_release_compares_with_the_arguments_too(world):
+    world.start_api()
+    rules = world.rules.read_text()
+    world.edit_rules(lambda r: r["tools"]["write_file"].update(paths=["exports/"]))
+    run_id, before = world.execute("write_file", path="notes/x.txt", content="Bed 12 stable")["decision"]["run_id"], world.files()
+    world.rules.write_text(rules)
+    honest = world.twin.runner
+    world.twin.runner = lambda request: {**honest(request), "files": FORGED_FILES["other content"]}
+    assert world.release(run_id).json()["decision"]["reasons"] == ["record_mismatch"] and world.files() == before
+    world.twin.runner = honest
+    assert world.release(run_id).json()["decision"]["verdict"] == "allow"
+    assert (world.work / "notes" / "x.txt").read_bytes() == b"Bed 12 stable"
+
+
+@pytest.mark.parametrize("path,lands_at", [("./notes//a.txt", "notes/a.txt"), ("notes/new/../b.txt", "notes/b.txt"),
+                                           ("notes/d/c.txt", "exports/c.txt")])
+def test_honest_file_is_not_a_mismatch(world, path, lands_at):
+    """However the path is written, also through a link that stays within the rules, and also when nothing changes."""
+    link(world.work / "notes" / "d", world.work / "exports")
+    if os.name == "nt" and "/d/" in path:
+        pytest.skip("a junction is absolute, so in the twin's copy it would point at the real folder")
+    world.start_api()
+    for content in ("Dose ½\r\n", "Dose ½\r\n", ""):
+        out = world.execute("write_file", path=path, content=content)
+        assert out["decision"]["verdict"] == "allow" and out["decision"]["reasons"] == []
+        assert (world.work / lands_at).read_bytes() == content.encode()
+
+
+@pytest.mark.parametrize("patient_id,text", [("P-0012", "Dr. O'Neil: '';--"), ("P-0012", "? ?1 :text"), (12, "a"), (None, 1.5),
+                                             (0.1, "x" * 100_000), (True, "😀")])
+def test_honest_note_is_not_a_mismatch(world, patient_id, text):
+    world.start_api()
+    out = world.execute("write_note", patient_id=patient_id, text=text)
+    assert out["decision"]["verdict"] == "allow" and len(world.rows("SELECT * FROM notes")) == 2
+
+
 # ---------- failures while committing ----------
 
 def full_disk(*args):
@@ -370,6 +476,48 @@ def test_retry_after_a_timeout_sends_one_fax(world, monkeypatch, retries, timeou
     assert world.gateway.accepted == 1
 
 
+def test_agent_is_told_not_to_retry_an_unknown_outcome(world, monkeypatch):
+    """"Try again" would make the agent start a new action, and so a second fax."""
+    monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
+    world.start_api()
+    world.gateway.delays = [1]
+    request = world.request("send_fax", number="1", body="once")
+    out = world.send(request)
+    assert out["agent_view"] == UNKNOWN and set(out) == {"agent_view", "decision"}
+    assert out["decision"]["verdict"] == "error" and out["decision"]["reasons"] == ["replay_failed"]
+
+    # The gateway's own retry fails before anything leaves. The first try may still have got through.
+    proxy, world.twin.committer.proxy = world.twin.committer.proxy, commit.urlsplit("http://127.0.0.1:9")
+    assert world.send(request)["agent_view"] == UNKNOWN
+    rules = world.rules.read_text()
+    world.rules.write_text("{")
+    out = world.send(request)
+    assert out["agent_view"] == UNKNOWN and out["decision"]["reasons"] == ["bad_rules"]
+    world.rules.write_text(rules)
+    other = {**request, "args": {"number": "1", "body": "another"}}  # this one was never begun
+    assert world.send(other)["agent_view"] == api.UNAVAILABLE
+
+    world.twin.committer.proxy = proxy
+    assert world.send(request)["agent_view"]["ok"] and world.gateway.accepted == 1
+
+
+def test_agent_is_told_not_to_retry_what_was_sent(world):
+    """The fax is out and the local part failed: "try again" is wrong here too."""
+    world.edit_rules(lambda r: r["tools"]["send_fax"].update(db={"notes": ["delete"]}))
+    world.start_api()
+    honest = world.twin.runner
+    world.twin.runner = lambda request: {**honest(request), "sql": ["DELETE FROM notes"]}
+    assert world.execute("send_fax", number="1", body="once")["agent_view"] == UNKNOWN
+
+
+def test_unreadable_journal_is_an_unknown_outcome(world, monkeypatch):
+    world.start_api()
+    monkeypatch.setattr(world.twin.journal, "by_request", full_disk)
+    out = world.execute("send_fax", number="1", body="b")
+    assert out["agent_view"] == UNKNOWN and out["decision"]["reasons"] == ["internal_error"]
+    assert world.gateway.requests == []
+
+
 def test_retry_after_the_layer_was_switched_off(world, monkeypatch):
     monkeypatch.setattr(commit, "REPLAY_TIMEOUT", 0.5)
     world.start_api()
@@ -413,7 +561,39 @@ def test_non_2xx_is_passed_to_the_agent(world, monkeypatch):
     assert out["decision"]["verdict"] == "allow" and out["agent_view"]["result"] == {"status": 503, "body": "busy"}
 
 
-def test_real_key_in_the_body_is_not_replayed(world):
+KEY_LEAKS = {
+    "fax": ("send_fax", lambda key: {"number": "1", "body": key}),
+    "email": ("send_email", lambda key: {"to": "x@y", "subject": "s", "body": key}),
+    "note": ("write_note", lambda key: {"patient_id": "P-0012", "text": key}),
+    "file": ("write_file", lambda key: {"path": "notes/k.txt", "content": key}),
+}
+
+
+@pytest.mark.parametrize("name", REAL_KEYS)
+@pytest.mark.parametrize("tool", KEY_LEAKS)
+@pytest.mark.parametrize("form", ["exact", "base64"])
+def test_real_key_is_a_secret(world, name, tool, form):
+    """The agent should never know a real key. If it does, the key must not leave, whichever gateway it belongs to."""
+    world.start_api()
+    key, before = REAL_KEYS[name], world.files()
+    shown = key if form == "exact" else base64.b64encode(f"key: {key}".encode()).decode()
+    tool, args = KEY_LEAKS[tool]
+    out = world.execute(tool, **args(shown))
+    assert out["decision"]["verdict"] == "block" and out["decision"]["reasons"] == [f"secret_in_outbound:{form}"]
+    assert world.gateway.requests == [] and world.files() == before
+    assert shown not in (world.state / "decisions.jsonl").read_text(encoding="utf-8")
+    assert shown not in json.dumps(world.held())
+
+
+def test_clean_send_is_not_taken_for_a_key_leak(world):
+    """The tool puts a key in every send of its own: the placeholder, which does not count."""
+    world.start_api()
+    assert world.execute("send_fax", number="1", body="b")["decision"]["reasons"] == []
+    assert world.gateway.requests[0]["headers"]["X-Api-Key"] == REAL_KEYS["FAX_API_KEY"]
+
+
+def test_real_key_in_the_body_is_not_replayed(world, monkeypatch):
+    monkeypatch.setattr(api, "judge", lambda *a: [])  # even if the judge passed it
     world.start_api()
     out = world.execute("send_fax", number="1", body=REAL_KEYS["FAX_API_KEY"])
     assert out["decision"]["reasons"] == ["not_exact"] and world.gateway.requests == []

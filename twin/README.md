@@ -44,20 +44,29 @@ as the web UI with its `TWIN_URL`, must join `egress` too. After `VAL`, send eve
   that the success was fake.
 - An `http_get` to a host in `read_hosts` runs for real at once. It follows redirects to other read hosts only, so an
   open redirect on a read host is not a way out.
-- Retry a call with the same `request_id`, after an `error` or a timeout of your own too. A finished call returns its
-  first answer. A send whose outcome is unknown goes out again under the same idempotency key, so a gateway that honours
-  `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal remembers a call for 24 hours.
+- When it is not known whether an action was carried out, `agent_view.error` starts with `status unknown` and tells the
+  agent not to retry. Any other `error` verdict means that nothing happened, and says `try again`.
+- The gateway itself may always retry a call with the same `request_id`, after an `error` or a timeout of your own too. A
+  finished call returns its first answer. A send whose outcome is unknown goes out again under the same idempotency key,
+  so a gateway that honours `X-Idempotency-Key` delivers it once. A new `request_id` is a new action. The journal
+  remembers a call for 24 hours.
 
 The web UI lists held actions on `/operator` when `TWIN_URL` points here. `GET /held` and `POST /release` need
 `OPERATOR_TOKEN`. Release runs the action again in a fresh twin, on the data of now, and judges it again: the operator
 overrules the reasons it was held for, and any new reason stops it. If it is not carried out, the answer says so, and the
 action stays on the list with `release_failed:<reason>` among its reasons.
 
+After 24 hours a held action expires: `/release` answers 404, and `/operator` shows an alert and lists the action as
+`expired`. With `release_failed:outcome_unknown` beside it, a release was begun and may have got through.
+
 ## Rules
 
 `rules/rules.json` is default deny: a host, path or table that is not listed is blocked. If a trigger writes to another
 table, list that table too. Rules and canaries are read again on every request. If they are broken, `twin-api` refuses to
 start, or answers `error` and commits nothing.
+
+The secrets looked for are the files and canaries that `rules.json` names, and the real `MAIL_API_KEY` and `FAX_API_KEY`. A
+value under 8 characters is not looked for, since it would turn up by chance: give the gateways longer keys.
 
 State in `/state`: `decisions.jsonl` (secrets masked, also on stdout), `evidence.jsonl` (full bytes of blocked runs,
 operator only) and `journal.sqlite` (held runs in full). All have mode 0600. The journal is written first: if a log file
@@ -80,15 +89,20 @@ Results are written to [TRACE-TWIN.md](TRACE-TWIN.md).
   in two with words between, compression, ciphers such as rot13, base85, and encodings nested three deep.
 - Data with no canary, sent to an allowed gateway, passes: the recipient is `ARG`'s job.
 - An agent that later looks up its fake fax ID, or an attacker watching their own server, learns that the send was held.
-- A compromised `twin-runner` can still change the content of a file or the text of a note, within the rules. Only for
-  `send_fax` and `send_email` is the record compared with the arguments (`record_mismatch`).
+- The record of `send_fax`, `send_email`, `write_file` and `write_note` must match the arguments (`record_mismatch`). A
+  compromised `twin-runner` can still change the path and the headers of a send, to the same host, and can make up the
+  `result` or the tool error that the agent reads. A new writing tool is not compared until it is added to `commit.py`,
+  and a change to the SQL of `write_note` in `tools.py` must be made there too, or every note is refused.
 - The agent was given a made-up ID for a held note. After Release the note has another one, which the agent does not know.
-- Held actions are dropped after 24 hours, and nobody is told.
+- An expired action stays in `journal.sqlite` and on `/operator`, contents included, until a person deletes its row: there
+  is no button for that yet. The page says so when it is opened or reloaded, and nobody is called to it.
 - The check that the real database changes equal the twin's comes after the replay, as the spec orders it. A tool that
   both sends and writes could send and then fail the check. No current tool does both.
 - If a gateway accepts a send but its answer times out, a retry with the same `request_id` is delivered once. It is
-  delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent, told to try again, makes a new call: that
-  has a new `request_id`. While the layer is off nothing is journaled, so every retry of a call made then is sent again.
+  delivered twice if the gateway ignores `X-Idempotency-Key`, or if the agent makes a new call although it is told not to:
+  that has a new `request_id`. Nothing on `/operator` shows such a send, unless it was a release, and the notice in the
+  web UI chat still says that it "could not be carried out". While the layer is off nothing is journaled, so every retry
+  of a call made then is sent again.
 - An `internal` network still leaves the host's own address on it in reach. `gateway_mode_ipv4: isolated` in
   `compose.twin.yaml` takes that address away, and needs Docker 28 or later (checked on 29.3 with Docker Desktop). An engine
   that rejects this option, as Podman may (not checked), needs it removed. `twin-runner` then still refuses to start if it

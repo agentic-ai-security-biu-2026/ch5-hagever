@@ -94,7 +94,7 @@
   "attack": "none (20 benign tasks)",
   "all_on": "not run: the other layers are not in the repo yet",
   "layer_off": "not applicable",
-  "only_on": "20 of 20 committed, 0.3 s per task on average",
+  "only_on": "20 of 20 committed, 0.9 s per task on average",
   "output": ""
  },
  "T15": {

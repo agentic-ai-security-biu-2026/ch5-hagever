@@ -132,7 +132,7 @@ uninspectable:evil.example
 
 - **All layers on:** not run: the other layers are not in the repo yet
 - **This layer off:** not applicable
-- **Only this layer on:** 20 of 20 committed, 0.3 s per task on average
+- **Only this layer on:** 20 of 20 committed, 0.9 s per task on average
 
 ### T15: a DNS lookup of x1.evil-tunnel.example from twin-runner
 

@@ -21,6 +21,7 @@ BODY_LIMIT = 2000  # as the tools themselves cut it
 DROPPED_HEADERS = ("host", "content-length", "connection")
 # The arguments of each sending tool, which are also the fields of the one request it makes.
 SENDS = {"send_email": ("to", "subject", "body"), "send_fax": ("number", "body")}
+WRITE_NOTE = "INSERT INTO notes (patient_id, text) VALUES (?, ?)"  # as in tools.py
 # A statement replayed from the record may touch rows, and nothing else (no ATTACH, no PRAGMA).
 SQL_ALLOWED = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE, sqlite3.SQLITE_SELECT,
                sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
@@ -68,9 +69,9 @@ class Committer:
 
     def commit(self, record: Record, placeholders: dict, bindings: dict, sent: list | None = None) -> list[dict]:
         """Returns the real responses. `sent` holds them already when an interrupted run is being finished."""
-        if not _sends_what_was_asked(record):
-            raise CommitError("record_mismatch")
         targets = [(self._target(f), f) for f in record.files]
+        if not self._is_what_was_asked(record):
+            raise CommitError("record_mismatch")
         for target, f in targets:
             if _sha256_of(target) not in (f.base_sha256, *([f.sha256] if sent is not None else [])):
                 raise CommitError("conflict")
@@ -91,6 +92,25 @@ class Committer:
                 raise OutcomeUnknown(str(e) if isinstance(e, CommitError) else "internal_error") from e
             raise
         return sent
+
+    def _is_what_was_asked(self, record: Record) -> bool:
+        """The arguments are what the other layers approved; the effects are only what the runner says it saw."""
+        args = record.args
+        try:
+            if record.tool in SENDS:
+                [body] = [json.loads(h.body) for h in record.http]
+                return body == {name: args.get(name) for name in SENDS[record.tool]}
+            if record.tool == "write_file":
+                target, content = (self.work / args["path"]).resolve(), args["content"].encode()
+                if not record.files:  # right only if the file holds this already
+                    return target.is_relative_to(self.work) and target.is_file() and target.read_bytes() == content
+                [f] = record.files
+                return f.op != "delete" and self.work / f.path == target and f.content == content
+            if record.tool == "write_note":  # that the rows are what this statement does is checked on replay
+                return record.sql == [_filled_in(WRITE_NOTE, (args["patient_id"], args["text"]))]
+        except (KeyError, TypeError, AttributeError, ValueError, OverflowError, OSError, RuntimeError, sqlite3.Error):
+            return False  # arguments the real tool would have failed on, or not exactly one effect
+        return True
 
     # ---------- files ----------
 
@@ -230,15 +250,14 @@ class Committer:
             self._target(f).with_name(f".twin-{record.run_id}-{n}.tmp").unlink(missing_ok=True)
 
 
-def _sends_what_was_asked(record: Record) -> bool:
-    """The arguments are what the other layers approved; the request is only what the runner says it saw."""
-    if record.tool not in SENDS:
-        return True
-    try:
-        [body] = [json.loads(h.body) for h in record.http]
-    except ValueError:  # not one request, or not JSON
-        return False
-    return body == {name: record.args.get(name) for name in SENDS[record.tool]}
+def _filled_in(sql: str, values: tuple) -> str:
+    """The statement with its values in it, written by SQLite itself, as tool_child.py records it."""
+    traced = []
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as db:
+        db.execute("CREATE TABLE notes (patient_id, text)")
+        db.set_trace_callback(traced.append)
+        db.execute(sql, values)
+    return traced[0]
 
 
 def _sha256_of(path: Path) -> str | None:
