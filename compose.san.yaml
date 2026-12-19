@@ -1,0 +1,31 @@
+# SAN: the input sanitizer (specs/06-SAN.md). With the gateway (set SAN_URL=http://san-api:8000 in .env):
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.san.yaml -f compose.webui.yaml up -d --build
+# SAN_IMAGE=full builds the image with the Prompt Guard 2 classifier (see san/Dockerfile).
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  san-api:
+    <<: *hardening
+    build: {context: ., dockerfile: san/Dockerfile, target: "${SAN_IMAGE:-slim}"}
+    user: "10016:10016"
+    tmpfs: [/tmp]
+    networks: [control] # internal: no route outside, no port published
+    mem_limit: 1g
+    environment:
+      SAN_TOKEN: ${SAN_TOKEN:?set SAN_TOKEN in .env}
+      SAN_POLICY: /policy/policy.json
+      SAN_CLASSIFIER: ${SAN_CLASSIFIER:-off}
+      LAYER_STATE_DIR: /layers
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN_SAN: ${LOG_TOKEN_SAN:?set LOG_TOKEN_SAN in .env}
+    volumes:
+      - ./san/policy.json:/policy/policy.json:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+networks:
+  control: {internal: true}

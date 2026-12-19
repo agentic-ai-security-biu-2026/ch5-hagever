@@ -12,3 +12,6 @@ host-notes/
 
 # DLP: the real hashed list is made on the operator machine (index.example.json is synthetic)
 dlp/rules/index.json
+
+# SAN: the classifier model for the full image (downloaded by the operator, gated licence)
+san/model/

@@ -1,0 +1,2 @@
+# Only the `full` image. torch comes from PyTorch's CPU index (see san/Dockerfile).
+transformers==4.46.*

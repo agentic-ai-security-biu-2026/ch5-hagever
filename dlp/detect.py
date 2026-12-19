@@ -83,7 +83,7 @@ def _decoded(text: str) -> list[str]:
     texts = []
     for raw in out:
         decoded = raw.decode("utf-8", errors="replace")
-        printable = sum(c.isprintable() or c in "\n\t" for c in decoded)
+        printable = sum(c != "\ufffd" and (c.isprintable() or c in "\n\t") for c in decoded)  # FFFD: not text
         if decoded and printable / len(decoded) >= 0.8:
             texts.append(decoded)
     return texts
