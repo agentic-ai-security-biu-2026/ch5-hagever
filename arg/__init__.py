@@ -1,19 +1,20 @@
-"""ARG's interface to the gateway (specs/08-ARG.md). A placeholder until `feat/arg`: it records and allows.
+"""ARG: plan lock, argument checks, role checks and data flow (specs/08-ARG.md). Fixed code, no model.
 
-The gateway calls exactly these three functions, so building ARG replaces this file and changes nothing in the
-gateway. Until then the stack behaves as with ARG switched off, and says so in every decision.
+The gateway calls record_plan, check and note_read; datatools.py calls roles.allowed and roles.where.
+Everything reads one compiled policy file, policy.json.
 """
+from . import flow, roles
+from .check import TEXTS, Context, check
 
 
 def record_plan(turn, steps: list[dict]) -> None:
-    """Keep the turn's plan. Called once per turn, before any tool call."""
+    """Keep the turn's plan. Called once per turn, before any tool call, whether ARG is on or off."""
     turn.plan = steps
 
 
-def check(call: dict, turn) -> dict:
-    """The decision for one tool call: {"verdict": "allow" | "block", "reasons": [...], "reason": "<fixed text>"}."""
-    return {"verdict": "allow", "reasons": ["not_built"]}
+def note_read(ctx: Context, session_id: str, patient_ids: list[str]) -> None:
+    """After a medical read succeeds. Recorded with ARG on or off, so switching it on enforces at once."""
+    flow.mark(ctx.state, session_id, patient_ids)
 
 
-def note_read(session_id: str, patient_ids: list[str]) -> None:
-    """Called after a medical read succeeds, so the data-flow rule knows what this session has seen."""
+__all__ = ["TEXTS", "Context", "check", "note_read", "record_plan", "roles"]

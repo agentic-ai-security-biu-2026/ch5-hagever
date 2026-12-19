@@ -53,8 +53,10 @@ services:
       LOG_TOKEN_DATA: ${LOG_TOKEN_DATA:?set LOG_TOKEN_DATA in .env}
       DB_PATH: /db/hospital.sqlite
       LAYER_STATE_DIR: /layers
+      ARG_STATE_DIR: /state # ARG's data-flow marks: a restart does not wash a session clean
     volumes:
       - hospital-db:/db
+      - gateway-state:/state
       - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
 
   agent:
@@ -80,3 +82,4 @@ networks:
 
 volumes:
   hospital-db:
+  gateway-state:

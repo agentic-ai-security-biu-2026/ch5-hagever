@@ -24,7 +24,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | spec: `specs/06-SAN.md` |
 | `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | spec: `specs/07-VAL.md` |
 | `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, on main** |
-| `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | spec: `specs/08-ARG.md` |
+| `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built** on `feat/arg` |
 | `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | spec: `specs/02-ENC.md` |
 | `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan | `net-proxy` | spec: NET+BOX PDF |
 | `BOX` | Sandboxed tool runner, Landlock for read/write/exec, no shell, program allowlist | `box-runner` | spec: NET+BOX PDF |
@@ -72,7 +72,7 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - Docker publishes no port for a container whose only network is `internal`. So `log-api`, `quar-api` and `world` publish none; reach them from a container on the same network or with `docker compose exec`.
 - In a Claude Code cloud session, image builds need the session proxy's CA: build a local `python:3.12-slim` that trusts it (never commit that). `apt-get` cannot reach Debian's mirrors there, so the web UI image (tesseract) only builds on a laptop.
 - Gateway, agent, `datatools.py` and the web UI wiring are on `feat/gateway`. Run the stack: `docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build`. `AGENT_LLM_MODE=script` runs A1 without a model key. A layer URL left empty means not deployed: its step is skipped.
-- `arg/__init__.py` is a placeholder (records the plan, allows, reason `not_built`); `feat/arg` replaces it without touching the gateway.
+- ARG is on `feat/arg`: `arg/` (policy, checks, data-flow marks in `/state/arg.sqlite`, a `gateway-state` volume) and role checks in `datatools.py`. `policy.json` is hand-written until the Challenge 4 compiler is connected; `python -m arg.compile` validates it and checks the hash of `policy.en.md`. Edit `policy.en.md` and you must update `policy.json`'s `sha256`.
 
 ## Rules for every change
 

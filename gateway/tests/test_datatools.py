@@ -85,7 +85,9 @@ def test_sealed_values_are_decrypted_only_when_enc_allows(db):
 def test_access_events_and_not_found(db):
     log = Log()
     tools = DataTools(db, log)
-    assert tools.read_patient(ENV, "P-0000")[0] == {"error": "not_found"}
+    assert tools.read_patient(ENV, "P-0000")[0] == {"error": "not_allowed"}  # not on the care team: no lookup
+    secretary = {**ENV, "user": {"username": "sec.levi", "role": "secretary", "staff_id": "S-2208"}}
+    assert tools.read_patient(secretary, "P-0000")[0] == {"error": "not_found"}
     tools.read_document(ENV, "DOC-0004")
     event = log.events[-1]
     assert event["kind"] == "access" and event["layer"] == "DATA" and event["touched"][0]["digest"]

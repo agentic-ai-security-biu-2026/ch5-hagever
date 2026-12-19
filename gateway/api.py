@@ -93,7 +93,7 @@ def create_app(env=None, services: dict | None = None, datatools=None, agent=Non
     if agent is None:
         agent = Service("AGENT", env["AGENT_URL"], env["AGENT_RUN_TOKEN"], 120)
     turns = turns or Turns()
-    pipeline = Pipeline(services, datatools, log, state_dir, env["DB_PATH"])
+    pipeline = Pipeline(services, datatools, log, state_dir, env["DB_PATH"], env.get("ARG_STATE_DIR", "/state"))
     missing = sorted({"SAN", "DLP", "VAL", "TWIN", "BOX"} - set(services))
     if missing:
         print(f"[gateway] not deployed, skipped: {', '.join(missing)}", file=sys.stderr, flush=True)

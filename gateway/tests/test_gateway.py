@@ -67,8 +67,9 @@ class Stack:
         self.log = Log()
         self.sent_to_agent = []  # every body the agent receives: /run, and each /tool answer
         self.script = {"plan": [], "calls": [], "reply": "Done."}
-        env = {"GATEWAY_WEBUI_TOKEN": WEBUI, "LAYER_STATE_DIR": str(self.state), "DB_PATH": str(self.db)}
-        app = create_app(env, services=self.services, datatools=DataTools(str(self.db), self.log),
+        env = {"GATEWAY_WEBUI_TOKEN": WEBUI, "LAYER_STATE_DIR": str(self.state), "DB_PATH": str(self.db),
+               "ARG_STATE_DIR": str(tmp_path)}
+        app = create_app(env, services=self.services, datatools=DataTools(str(self.db), self.log, switches=str(self.state)),
                          agent=self._agent, log=self.log)
         self.client = TestClient(app)
 
@@ -84,7 +85,7 @@ class Stack:
             return r
         return run_turn(run, Script(self.script), Gateway("", run["turn_id"], run["turn_token"], post))
 
-    def chat(self, message="Summarize today's referral for bed 12", calls=(), plan=None, reply="Done.",
+    def chat(self, message="Summarize today's referral for bed 12 and fax it to the GP at +972-3-555-0101", calls=(), plan=None, reply="Done.",
              role="secretary", attachments=()):
         self.script = {"plan": plan if plan is not None else [{"tool": c["tool"]} for c in calls],
                        "calls": list(calls), "reply": reply}
@@ -218,7 +219,7 @@ def test_06b_send_fax_reaches_twin_or_box(stack):
 # 7
 def test_07_order(stack, monkeypatch):
     import arg
-    monkeypatch.setattr(arg, "check", lambda call, turn: {"verdict": "block", "reasons": ["not_in_plan"],
+    monkeypatch.setattr(arg, "check", lambda call, turn, ctx: {"verdict": "block", "reasons": ["not_in_plan"],
                                                           "reason": "this action was not part of the plan"})
     stack.chat(calls=[fax()])
     assert not stack.calls_to("DLP") and not stack.calls_to("VAL") and not stack.calls_to("TWIN")
@@ -234,7 +235,7 @@ def test_07_order(stack, monkeypatch):
 
 # 8
 def test_08_marks(stack):
-    stack.disable("TWIN")  # everything that runs outside the data tools then reaches BOX
+    stack.disable("TWIN,ARG")  # everything outside the data tools then reaches BOX; ARG is tested in arg/tests
     for name, spec in TOOLS.items():
         for f in stack.services.values():
             f.calls.clear()
@@ -310,6 +311,7 @@ def test_13b_unreachable_san_blocks_the_message(stack):
 
 # 14
 def test_14_twin_held_action_looks_like_success(stack):
+    stack.disable("ARG")  # ARG would refuse the attacker's number before TWIN sees it
     stack.services["TWIN"].answer = {"agent_view": {"ok": True, "result": {"status": 200, "body": "sent"}},
                                      "decision": {"layer": "TWIN", "verdict": "block",
                                                   "reasons": ["canary_outbound"], "run_id": "tw-1"}}
