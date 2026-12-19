@@ -22,7 +22,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | Toggle | Layer | Enforcement point | Status |
 | --- | --- | --- | --- |
 | `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | **built** (`san/`) |
-| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | spec: `specs/07-VAL.md` |
+| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | **built** (`val/`; models not chosen) |
 | `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, on main** |
 | `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built** (`arg/`) |
 | `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | spec: `specs/02-ENC.md` |
@@ -75,6 +75,7 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - ARG: `arg/` (policy, checks, data-flow marks in `/state/arg.sqlite`, a `gateway-state` volume) and role checks in `datatools.py`. `policy.json` is hand-written until the Challenge 4 compiler is connected; `python -m arg.compile` validates it and checks the hash of `policy.en.md`. Edit `policy.en.md` and you must update `policy.json`'s `sha256`.
 - DLP: `dlp/`, `compose.dlp.yaml`. It needs `dlp/rules/index.json` (hashes only, not committed): make it with `python -m dlp.build_index` before `up`. Tests use the synthetic `index.example.json`.
 - SAN: `san/`, `compose.san.yaml` (slim image by default; the `full` image with Prompt Guard 2 needs the gated model in `san/model/` and is unverified). `agent/scripts/a2.json` runs A2 in script mode.
+- VAL: `val/`, `compose.val.yaml`, operator page section "Denied by VAL". `val/pool.json` has no model names yet: live mode denies every risky action until they are filled in (`python -m val.pick`). The model client moved to `layerkit/llm.py`. `python -m redteam.ablation` writes `val/ABLATION.md` (needs the key).
 
 ## Rules for every change
 

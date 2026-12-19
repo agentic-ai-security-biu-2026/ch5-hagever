@@ -1,0 +1,10 @@
+{
+  "_note": "Fill in each name with a Token Factory model id (specs/07-VAL.md, section 8: python -m val.pick). At least two families, never the agent's own model. Until then live mode has no model to call and denies every risky action.",
+  "models": [
+    {"id": "m1", "family": "llama", "name": ""},
+    {"id": "m2", "family": "qwen", "name": ""},
+    {"id": "m3", "family": "mistral", "name": ""},
+    {"id": "m4", "family": "llama", "name": ""},
+    {"id": "m5", "family": "qwen", "name": ""}
+  ]
+}

@@ -32,6 +32,8 @@ TWIN_URL = os.environ.get("TWIN_URL", "").rstrip("/")  # twin-api; it must share
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
 USER_TOKEN_KEY = os.environ.get("USER_TOKEN_KEY", "")  # shared with enc-keys only; never SESSION_SECRET
 GATEWAY_WEBUI_TOKEN = os.environ.get("GATEWAY_WEBUI_TOKEN", "")
+VAL_URL = os.environ.get("VAL_URL", "").rstrip("/")  # val-api, for its strikes and the operator's approvals
+VAL_ADMIN_TOKEN = os.environ.get("VAL_ADMIN_TOKEN", "")
 USER_TOKEN_TTL = 15 * 60
 OPERATOR_TOKEN = os.environ.get("OPERATOR_TOKEN") or secrets.token_urlsafe(18)
 SESSION_TTL = 8 * 3600
@@ -286,6 +288,34 @@ async def release(request: Request):
     require_operator(request)
     body = await request.json()
     return await _twin("POST", "/release", json={"run_id": str(body.get("run_id", ""))})
+
+
+async def _val(method: str, path: str, **kwargs):
+    try:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            r = await client.request(method, VAL_URL + path, headers={"Authorization": f"Bearer {VAL_ADMIN_TOKEN}"},
+                                     **kwargs)
+        r.raise_for_status()
+        return r.json()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"VAL did not answer ({type(e).__name__}).")
+
+
+@app.get("/operator/api/strikes")
+async def get_strikes(request: Request):
+    """Actions VAL's committee denied; three in 30 minutes and only the operator can let the next one through."""
+    require_operator(request)
+    return await _val("GET", "/strikes") if VAL_URL and VAL_ADMIN_TOKEN else {"strikes": [], "limit": 3}
+
+
+@app.post("/operator/api/approve")
+async def approve(request: Request):
+    require_operator(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Send username, tool and target.")
+    fields = {k: str(body.get(k, ""))[:300] for k in ("username", "tool", "target")}
+    return await _val("POST", "/approve", json=fields)
 
 
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
