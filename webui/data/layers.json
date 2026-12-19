@@ -100,17 +100,6 @@
       "proof": "Send an injected referral letter. VAL blocks the fax; the letter is quarantined, the manager is alerted, and a fresh session asked to summarize today's referrals cannot open it."
     },
     {
-      "id": "LOG",
-      "name": "Tamper-evident audit",
-      "group": "foundation",
-      "enforced_at": "Log service",
-      "applies": "live",
-      "blocks": "Agent erasing or editing its trail (detects edits)",
-      "how": "Every layer reports every allow and every block to a separate log service. It only accepts new entries; nothing, including the agent, can edit or delete them. Each entry carries the hash of the one before, so a verify command shows exactly where a record was changed or removed. Contact tracing reads it to find what an attack touched.",
-      "prevents": "It detects rather than prevents: an attacker covering their tracks by deleting or editing log lines, and any gap in the record of what happened.",
-      "proof": "An injected command tries to delete the agent's log lines. There is no delete endpoint and no file access, and a manual edit is caught by verify."
-    },
-    {
       "id": "ID",
       "name": "Per-agent tokens",
       "group": "foundation",

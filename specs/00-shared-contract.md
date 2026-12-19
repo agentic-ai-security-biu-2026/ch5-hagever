@@ -41,11 +41,11 @@ networks:
 
 | Service | Address on `control` | uid | Volume | Published on the host |
 | --- | --- | --- | --- | --- |
-| `log-api` | `http://log-api:8000` | 10011 | `log-state:/state` | `127.0.0.1:8101` |
+| `log-api` | `http://log-api:8000` | 10011 | `log-state:/state` | not published (see below) |
 | `enc-keys` | `http://enc-keys:8000` | 10012 | `enc-state:/state` | not published |
-| `quar-api` | `http://quar-api:8000` | 10013 | `quar-state:/state` | `127.0.0.1:8103` |
+| `quar-api` | `http://quar-api:8000` | 10013 | `quar-state:/state` | not published (see below) |
 
-The two published ports exist only so a web UI run on the host can reach them. Add `8101 8103` to `HOST_PORTS` of `twin-runner` in `compose.twin.yaml`.
+**No port is published** (changed during `feat/foundation`, 18 Dec): Docker publishes no port for a container whose only network is `internal`, so `127.0.0.1:8101` and `8103` never opened. The web UI reaches `log-api` and `quar-api` by joining `control` in compose. A web UI run on the host, outside compose, cannot reach them; giving them a second, non-internal network would also give them a route out, which they must not have.
 
 ## 3. Layer switches
 

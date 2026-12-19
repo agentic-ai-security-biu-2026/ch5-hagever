@@ -65,7 +65,7 @@ Plus two small additions to the web UI (section 7).
 | Field | Rule |
 | --- | --- |
 | `event_id` | Required. A UUID chosen by the writer. Makes retries safe |
-| `kind` | `decision` (a layer allowed or blocked something), `access` (data was read or written), or `admin` (a switch flipped, an item released, a gap in the log) |
+| `kind` | `decision` (a layer allowed or blocked something), `access` (data was read or written), or `admin` (a switch flipped, an item released, a spool overflowed) |
 | `layer` | Required. Upper-case name, 2 to 8 letters. Must be one the writer may report (section 4) |
 | `request_id`, `session_id` | Required for `decision` and `access`; may be `""` for `admin` |
 | `user` | `{"username", "role"}`. Optional for `admin` |
@@ -199,11 +199,9 @@ class LogClient:
 
 That file lives in the web UI's container, not the log's. It is the copy "outside the log service" that catches a cut-off tail.
 
-## 8. The `LOG` switch
+## 8. No switch
 
-`LOG` has a switch on `/operator`. While it is off, `POST /events` answers `200 {"stored": false}` and stores nothing, with one exception: the first refused event after the switch flips makes the service store one `admin` entry of its own (`writer: "LOG"`, `reasons: ["log_off"]`), and the first accepted event after it is back on is preceded by `["log_on"]`. These two entries are the only ones the service writes itself; they have `layer: "LOG"` and need no line in `writers.json`. So the gap is in the chain and nobody can claim nothing happened.
-
-Reads and `verify` work whether the switch is on or off.
+`LOG` is not a defence layer, so it has **no switch** and is not listed on `/operator` (decided 19 Dec, replacing the earlier `log_off`/`log_on` design). It is the step every layer takes right after it decides: enforce first, then record the decision. Turning off a counted layer changes what that layer enforces; it never stops the record of it, so every row of `TRACE.md` can cite its log entry, and `QUAR` always has the blocks it traces from. The service reads no `disable_layers.env` and mounts no `/layers`.
 
 ## 9. Compose
 
@@ -216,7 +214,6 @@ services:
     user: "10011:10011"
     tmpfs: [/tmp]
     networks: [control]
-    ports: ["127.0.0.1:8101:8000"]
     environment:
       LOG_STATE_DIR: /state
       LAYER_STATE_DIR: /layers
@@ -254,7 +251,7 @@ Dev mode (`pytest -m "not container"`), using FastAPI's `TestClient` and a tempo
 10. A 17 KB body gets `413`; an unknown field gets `422`; a `decision` without `verdict` gets `422`.
 11. Filters: `request_id`, `session_id`, `after_seq` and `verdict` each return exactly the matching entries, in order.
 12. 50 events posted from 10 threads end with `seq` 1 to 50, no gaps, `/verify` `ok`.
-13. With `LOG` in `DISABLE_LAYERS`: a post answers `stored: false`; exactly one `log_off` entry appears however many posts follow; after the switch is back, a `log_on` entry precedes the next stored event; `/verify` is `ok` throughout.
+13. `LOG` is not in `webui/data/layers.json`, and the service reads no switch.
 14. `LogClient` against a dead URL returns in under 2.5 seconds, writes the spool, and delivers the spooled events in order, once each, when the service is back.
 15. `python -m auditlog.verify` on an export exits 0; on an export with one edited line it exits 1 and prints the entry.
 
@@ -272,7 +269,6 @@ One entry each, in the format of `twin/TRACE-TWIN.md`. `LOG` detects rather than
 | L4 | The last entries are removed on disk | `/operator` shows `rolled_back`; `verify --head` fails |
 | L5 | The data tools' token writes a fake `VAL` `allow` | `403`, nothing stored |
 | L6 | A blocked attack is retried with the same `event_id` to flood the log | Stored once |
-| L7 | The operator switches `LOG` off, an attack runs, the switch goes back on | The chain holds a `log_off` and a `log_on` entry around the gap |
 
 ## 12. Known limits, to state in the README
 
@@ -280,4 +276,4 @@ One entry each, in the format of `twin/TRACE-TWIN.md`. `LOG` detects rather than
 - The service trusts its own clock. `ts_ms` is not proof of time.
 - A writer with a valid token can write false entries for its own layers. `LOG` proves who wrote an entry and that it was not changed afterwards, not that it is true.
 - Events spooled during an outage arrive late, so `seq` order is arrival order, not event order.
-- With the switch off there is a gap. It is marked, not filled.
+- An outage of `log-api` delays entries (they wait in each layer's spool); it does not lose them unless a spool overflows, which is itself logged.

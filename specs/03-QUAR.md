@@ -293,7 +293,6 @@ services:
     tmpfs: [/tmp]
     networks: [control]
     depends_on: [log-api]
-    ports: ["127.0.0.1:8103:8000"]
     environment:
       QUAR_TOKEN: ${QUAR_TOKEN:?set QUAR_TOKEN in .env}
       QUAR_ADMIN_TOKEN: ${QUAR_ADMIN_TOKEN:?set QUAR_ADMIN_TOKEN in .env}

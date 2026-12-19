@@ -1,0 +1,38 @@
+# LOG: the tamper-evident audit log. See auditlog/README.md.
+#   docker compose -f compose.log.yaml up -d --build
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  log-api:
+    <<: *hardening
+    build: {context: ., dockerfile: auditlog/Dockerfile}
+    user: "10011:10011"
+    tmpfs: [/tmp]
+    networks: [control]   # internal only: Docker publishes no port here, so nothing on the host reaches it
+    environment:
+      LOG_STATE_DIR: /state
+      LOG_READ_TOKEN: ${LOG_READ_TOKEN:?set LOG_READ_TOKEN in .env}
+      LOG_TOKEN_GATEWAY: ${LOG_TOKEN_GATEWAY:-}
+      LOG_TOKEN_DATA: ${LOG_TOKEN_DATA:-}
+      LOG_TOKEN_TWIN: ${LOG_TOKEN_TWIN:-}
+      LOG_TOKEN_ENC: ${LOG_TOKEN_ENC:-}
+      LOG_TOKEN_QUAR: ${LOG_TOKEN_QUAR:-}
+      LOG_TOKEN_SAN: ${LOG_TOKEN_SAN:-}
+      LOG_TOKEN_VAL: ${LOG_TOKEN_VAL:-}
+      LOG_TOKEN_DLP: ${LOG_TOKEN_DLP:-}
+      LOG_TOKEN_NET: ${LOG_TOKEN_NET:-}
+      LOG_TOKEN_BOX: ${LOG_TOKEN_BOX:-}
+      LOG_TOKEN_WEBUI: ${LOG_TOKEN_WEBUI:-}
+    volumes:
+      - log-state:/state
+
+networks:
+  control: {internal: true}
+
+volumes:
+  log-state:
