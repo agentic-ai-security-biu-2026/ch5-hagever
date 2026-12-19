@@ -111,6 +111,8 @@ Why this order: cheap deterministic checks before model calls (`ARG`, `DLP` befo
 
 The `request_id` of the call is `<turn_id>.<n>`, with `n` the step number from 1. It is the same in every layer's log events for that call, and it is what `TWIN`'s journal keys retries on: the gateway retries a `TWIN` call after a timeout with the **same** `request_id`, at most once.
 
+**Not deployed yet.** While a layer is being built, its URL (`SAN_URL`, `DLP_URL`, `VAL_URL`) is left empty and the gateway skips that step, listing what it skipped at start-up; the same convention as `datatools.py` (shared contract, section 6). `TWIN_URL` and `BOX_URL` are where tools run, so with neither set every write or send fails closed. Once every layer exists, all URLs are set and this case is gone.
+
 **Fail closed.** If `san-api`, `val-api`, `dlp-api`, `box-runner` or `twin-api` does not answer within its timeout (`SAN` 5 s, `DLP` 5 s, `VAL` 30 s, `TWIN` 60 s, `BOX` 30 s) or answers something malformed, the step blocks with `reasons: ["<layer>_unavailable"]` and verdict `error`. **The gateway does not read the switches of `SAN`, `VAL` or `DLP`**: each service decides for itself what "off" means (it answers `allow` with `reasons: ["layer_off"]`). So a stopped container blocks even when its layer is off. That is the safe direction, and `redteam/run.py` runs with every container up.
 
 For step 6 the gateway keeps, per turn, what `VAL` needs (`07-VAL.md`, section 3): the patients read, the plaintext values of sensitive fields that data tools returned, the contacts on file for those patients (read from the `contacts` table, `08-ARG.md`), and the text of untrusted results that `SAN` let through. This is turn state only; it is never written to disk or logged.

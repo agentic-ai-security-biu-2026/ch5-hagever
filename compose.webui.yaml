@@ -1,0 +1,38 @@
+# The web UI: the only service with a port on the host, and only on 127.0.0.1.
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build
+#   then open http://127.0.0.1:${WEBUI_PORT:-8000}
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  webui:
+    <<: *hardening
+    build: {context: ., dockerfile: webui/Dockerfile}
+    user: "10020:10020"
+    tmpfs: [/tmp]
+    networks: [front, control] # front only to publish the port; control to reach the gateway
+    ports:
+      - "127.0.0.1:${WEBUI_PORT:-8000}:8000"
+    environment:
+      WEBUI_DATA: /data
+      LAYER_STATE_DIR: /data/state
+      AGENT_URL: http://gateway:8000
+      GATEWAY_WEBUI_TOKEN: ${GATEWAY_WEBUI_TOKEN:?set GATEWAY_WEBUI_TOKEN in .env}
+      USER_TOKEN_KEY: ${USER_TOKEN_KEY:?set USER_TOKEN_KEY in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:?set OPERATOR_TOKEN in .env}
+      TWIN_URL: ${TWIN_URL:-}
+    volumes:
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/data/state
+      - webui-uploads:/data/uploads
+
+networks:
+  front: {}
+  control: {internal: true}
+
+volumes:
+  webui-uploads:

@@ -1,0 +1,82 @@
+# The gateway and the agent (specs/05-gateway-agent.md, section 8). With the web UI and LOG:
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build
+# A layer's URL left empty means that layer is not deployed: the gateway skips its step and says so at start-up.
+# Set every one once the layers exist. TWIN_URL and BOX_URL empty mean nothing that writes or sends can run.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  db-init: # seeds the synthetic hospital database once; running it again adds nothing
+    build: {context: ., dockerfile: gateway/Dockerfile}
+    user: "10014:10014"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    network_mode: none
+    command: ["python", "-m", "layerkit.seed", "/db/hospital.sqlite"]
+    volumes:
+      - hospital-db:/db
+
+  gateway:
+    <<: *hardening
+    build: {context: ., dockerfile: gateway/Dockerfile}
+    user: "10014:10014"
+    tmpfs: [/tmp]
+    depends_on:
+      db-init: {condition: service_completed_successfully}
+    networks: [agent-net, control, egress]
+    environment:
+      GATEWAY_WEBUI_TOKEN: ${GATEWAY_WEBUI_TOKEN:?set GATEWAY_WEBUI_TOKEN in .env}
+      AGENT_URL: http://agent:8000
+      AGENT_RUN_TOKEN: ${AGENT_RUN_TOKEN:?set AGENT_RUN_TOKEN in .env}
+      SAN_URL: ${SAN_URL:-}
+      SAN_TOKEN: ${SAN_TOKEN:-}
+      VAL_URL: ${VAL_URL:-}
+      VAL_TOKEN: ${VAL_TOKEN:-}
+      DLP_URL: ${DLP_URL:-}
+      DLP_TOKEN: ${DLP_TOKEN:-}
+      BOX_URL: ${BOX_URL:-}
+      BOX_TOKEN: ${BOX_TOKEN:-}
+      TWIN_URL: ${TWIN_URL:-}
+      TWIN_TOKEN: ${TWIN_TOKEN:-}
+      ENC_URL: ${ENC_URL:-}
+      ENC_TOKEN: ${ENC_TOKEN:-}
+      QUAR_URL: ${QUAR_URL:-}
+      QUAR_TOKEN: ${QUAR_TOKEN:-}
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN_GATEWAY: ${LOG_TOKEN_GATEWAY:?set LOG_TOKEN_GATEWAY in .env}
+      LOG_TOKEN_DATA: ${LOG_TOKEN_DATA:?set LOG_TOKEN_DATA in .env}
+      DB_PATH: /db/hospital.sqlite
+      LAYER_STATE_DIR: /layers
+    volumes:
+      - hospital-db:/db
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+  agent:
+    <<: *hardening
+    build: {context: ., dockerfile: agent/Dockerfile}
+    user: "10015:10015"
+    tmpfs: [/tmp]
+    networks: [agent-net] # internal: only the gateway, and the model API once NET's proxy joins this network
+    environment:
+      AGENT_RUN_TOKEN: ${AGENT_RUN_TOKEN:?set AGENT_RUN_TOKEN in .env}
+      GATEWAY_URL: http://gateway:8000
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_LLM_MODE: ${AGENT_LLM_MODE:-replay}
+      AGENT_SCRIPT: ${AGENT_SCRIPT:-/app/agent/scripts/a1.json}
+      TF_BASE_URL: ${TF_BASE_URL:-}
+      TF_API_KEY: ${TF_API_KEY:-}
+      HTTPS_PROXY: ${NET_PROXY:-}
+
+networks:
+  agent-net: {internal: true}
+  control: {internal: true}
+  egress: {}
+
+volumes:
+  hospital-db:
