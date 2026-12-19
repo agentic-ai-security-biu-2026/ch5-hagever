@@ -51,6 +51,13 @@
         <div id="held"></div>
         <p class="status" id="held-status" aria-live="polite"></p>
       </section>
+
+      <section class="held" aria-labelledby="strikes-h">
+        <h2 id="strikes-h">Denied by VAL</h2>
+        <p class="note">Actions VAL's committee said the user did not ask for. After three in 30 minutes for the same user, tool and target, the committee is not asked again: approve to let the next one through, once.</p>
+        <div id="strikes"></div>
+        <p class="status" id="strikes-status" aria-live="polite"></p>
+      </section>
     </section>
   </main>
 
@@ -72,6 +79,43 @@
       $('gate').hidden = true; $('board').hidden = false;
       render();
       loadHeld();
+      loadStrikes();
+    }
+
+    async function loadStrikes() {
+      const r = await fetch('/operator/api/strikes');
+      if (r.status === 401) return;
+      const box = $('strikes');
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) { box.replaceChildren(el('p', 'error', body.detail || "Can't list VAL's denials.")); return; }
+      if (!body.strikes.length) { box.replaceChildren(el('p', 'note', 'Nothing was denied in the last 30 minutes.')); return; }
+      box.replaceChildren(...body.strikes.map(s => {
+        const card = el('article', 'held-item');
+        const text = el('div');
+        text.append(el('strong', '', `${s.tool} to ${s.target}`),
+          el('p', 'note', `${s.username} · ${s.strikes} of ${body.limit} · last ${new Date(s.last * 1000).toLocaleString()}`));
+        card.append(text);
+        if (s.needs_approval) {
+          const b = el('button', 'btn', 'Approve once');
+          b.type = 'button';
+          b.setAttribute('aria-label', `Approve ${s.tool} to ${s.target} for ${s.username} once`);
+          b.onclick = () => approve(s, b);
+          card.append(b);
+        }
+        return card;
+      }));
+    }
+
+    async function approve(s, button) {
+      if (!confirm(`Let ${s.username}'s next ${s.tool} to ${s.target} through without VAL?`)) return;
+      button.disabled = true;
+      const r = await fetch('/operator/api/approve', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({username: s.username, tool: s.tool, target: s.target})
+      });
+      const body = await r.json().catch(() => ({}));
+      $('strikes-status').textContent = r.ok ? `Approved once: ${s.tool} to ${s.target}.` : `Not approved: ${body.detail}`;
+      loadStrikes();
     }
 
     async function loadHeld() {

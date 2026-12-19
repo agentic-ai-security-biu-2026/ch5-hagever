@@ -1,0 +1,42 @@
+# VAL: the random validator committee (specs/07-VAL.md). With the gateway (set VAL_URL=http://val-api:8000 in .env):
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.val.yaml -f compose.webui.yaml up -d --build
+# Live mode needs model names in val/pool.json and TF_BASE_URL / TF_API_KEY. Without them every risky action is
+# denied (fail closed). Once NET exists, set NET_PROXY so the model API is reached only through net-proxy.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  val-api:
+    <<: *hardening
+    build: {context: ., dockerfile: val/Dockerfile}
+    user: "10017:10017"
+    tmpfs: [/tmp]
+    networks: [control, egress] # egress only to reach the model API (through net-proxy once it exists)
+    environment:
+      VAL_TOKEN: ${VAL_TOKEN:?set VAL_TOKEN in .env}
+      VAL_ADMIN_TOKEN: ${VAL_ADMIN_TOKEN:?set VAL_ADMIN_TOKEN in .env}
+      VAL_MODE: ${VAL_MODE:-full}
+      VAL_LLM_MODE: ${VAL_LLM_MODE:-replay}
+      VAL_DRAW_SEED: ${VAL_DRAW_SEED:-}
+      VAL_STATE_DIR: /state
+      TF_BASE_URL: ${TF_BASE_URL:-}
+      TF_API_KEY: ${TF_API_KEY:-}
+      HTTPS_PROXY: ${NET_PROXY:-}
+      LAYER_STATE_DIR: /layers
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN_VAL: ${LOG_TOKEN_VAL:?set LOG_TOKEN_VAL in .env}
+    volumes:
+      - val-state:/state
+      - ./val/pool.json:/app/val/pool.json:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+networks:
+  control: {internal: true}
+  egress: {}
+
+volumes:
+  val-state:

@@ -4,6 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY agent/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10015 -M agent
+COPY layerkit/__init__.py layerkit/llm.py layerkit/
 COPY agent/__init__.py agent/api.py agent/llm.py agent/loop.py agent/prompt.py agent/
 COPY agent/cassettes agent/cassettes
 COPY agent/scripts agent/scripts

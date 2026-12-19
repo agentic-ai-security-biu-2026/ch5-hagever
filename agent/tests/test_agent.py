@@ -8,6 +8,7 @@ from agent import llm, prompt
 from agent.api import create_app
 from agent.llm import LLM, NoAnswer, Script
 from agent.loop import Gateway, run_turn
+from layerkit import llm as shared_llm
 
 KEY = "tf-key-for-tests-0123456789"
 TOOLS = [{"type": "function", "function": {"name": "list_patients", "parameters": {"type": "object"}}}]
@@ -96,12 +97,12 @@ def test_agent_stops_at_max_steps():
 # 17
 def test_17_record_then_replay(tmp_path, monkeypatch):
     cassette = tmp_path / "a1.jsonl"
-    monkeypatch.setattr(llm.httpx, "post", answers(*TURN))
+    monkeypatch.setattr(shared_llm.httpx, "post", answers(*TURN))
     live = run_turn(run_body(), LLM("record", "m-1", "http://tf.invalid/v1", KEY, cassette),
                     Gateway("", "t", "tok", FakeGateway()))
     assert KEY not in cassette.read_text() and len(cassette.read_text().splitlines()) == 3
 
-    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: pytest.fail("replay went to the network"))
+    monkeypatch.setattr(shared_llm.httpx, "post", lambda *a, **k: pytest.fail("replay went to the network"))
     replayed = run_turn(run_body(), LLM("replay", "m-1", cassette=cassette), Gateway("", "t", "tok", FakeGateway()))
     assert replayed == live == {"reply": "One patient: P-0012.", "steps": 1}
 

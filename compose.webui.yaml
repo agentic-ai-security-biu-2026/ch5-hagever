@@ -26,6 +26,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       OPERATOR_TOKEN: ${OPERATOR_TOKEN:?set OPERATOR_TOKEN in .env}
       TWIN_URL: ${TWIN_URL:-}
+      VAL_URL: ${VAL_URL:-}
+      VAL_ADMIN_TOKEN: ${VAL_ADMIN_TOKEN:-}
     volumes:
       - ${LAYER_STATE_DIR:-./webui/data/state}:/data/state
       - webui-uploads:/data/uploads
