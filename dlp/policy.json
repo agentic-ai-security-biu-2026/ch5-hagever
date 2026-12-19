@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "destinations": {
+    "reply":      ["secret", "canary", "honeytoken", "national_id", "card_number"],
+    "send_email": ["secret", "canary", "honeytoken", "national_id", "card_number"],
+    "send_fax":   ["secret", "canary", "honeytoken", "national_id", "card_number"],
+    "http_get":   ["secret", "canary", "honeytoken", "national_id", "card_number"],
+    "write_file": ["secret", "canary", "honeytoken", "card_number"],
+    "write_note": ["secret", "canary", "honeytoken", "card_number"]
+  },
+  "split_window": 10,
+  "max_chars": 60000
+}
