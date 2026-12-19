@@ -30,8 +30,8 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `BOX` | Sandboxed tool runner, Landlock for read/write/exec, no shell, program allowlist | `box-runner` | spec: NET+BOX PDF |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | spec: `specs/09-DLP.md` |
 | `QUAR` | Contact tracing (ours): on any block, quarantine what the attack touched; manager alert; only the manager releases; binds the agent only | `quar-api`, checked in `datatools.py` | spec: `specs/03-QUAR.md` |
-| — | `LOG`: foundation, **no switch** (not a defence layer; every layer records its decision right after enforcing). Hash-chained append-only audit log | `log-api` | **built** on `feat/foundation` (web UI part of §7 not yet) |
-| `ID` | Foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | spec: `specs/05-gateway-agent.md` §5 |
+| — | `LOG`: foundation, **no switch** (not a defence layer; every layer records its decision right after enforcing). Hash-chained append-only audit log | `log-api` | **built**, on main (web UI part of §7 not yet) |
+| `ID` | Foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | **built** on `feat/gateway` |
 
 ## Where the specs are
 
@@ -70,7 +70,9 @@ Each spec: what it prevents (attack table), independence argument, what to build
 
 - Running the default `pytest` rewrites `twin/TRACE-TWIN.md` and `twin/tests/trace.json` (TWIN's tests regenerate them). Do not commit those changes unless you mean to update TWIN's trace: `git checkout -- twin/TRACE-TWIN.md twin/tests/trace.json`.
 - Docker publishes no port for a container whose only network is `internal`. So `log-api`, `quar-api` and `world` publish none; reach them from a container on the same network or with `docker compose exec`.
-- In a Claude Code cloud session, image builds need the session proxy's CA: build a local `python:3.12-slim` that trusts it (never commit that).
+- In a Claude Code cloud session, image builds need the session proxy's CA: build a local `python:3.12-slim` that trusts it (never commit that). `apt-get` cannot reach Debian's mirrors there, so the web UI image (tesseract) only builds on a laptop.
+- Gateway, agent, `datatools.py` and the web UI wiring are on `feat/gateway`. Run the stack: `docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build`. `AGENT_LLM_MODE=script` runs A1 without a model key. A layer URL left empty means not deployed: its step is skipped.
+- `arg/__init__.py` is a placeholder (records the plan, allows, reason `not_built`); `feat/arg` replaces it without touching the gateway.
 
 ## Rules for every change
 

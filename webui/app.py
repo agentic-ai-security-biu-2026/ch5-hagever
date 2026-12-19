@@ -4,8 +4,9 @@ Two pages:
   /            login + chat for the four hospital roles
   /operator    switch defense layers on and off (operator token required)
 
-The chat forwards every request to the agent at AGENT_URL. Until the agent
-exists, a stub reply shows exactly what would have been sent.
+The chat forwards every request to the gateway at AGENT_URL, with
+GATEWAY_WEBUI_TOKEN and a signed user_token (specs/00-shared-contract.md,
+section 4). With AGENT_URL empty, a stub reply shows what would have been sent.
 """
 import base64
 import hashlib
@@ -29,9 +30,14 @@ STATE_DIR = Path(os.environ.get("LAYER_STATE_DIR", DATA / "state"))
 AGENT_URL = os.environ.get("AGENT_URL", "").rstrip("/")
 TWIN_URL = os.environ.get("TWIN_URL", "").rstrip("/")  # twin-api; it must share this OPERATOR_TOKEN
 SESSION_SECRET = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
+USER_TOKEN_KEY = os.environ.get("USER_TOKEN_KEY", "")  # shared with enc-keys only; never SESSION_SECRET
+GATEWAY_WEBUI_TOKEN = os.environ.get("GATEWAY_WEBUI_TOKEN", "")
+USER_TOKEN_TTL = 15 * 60
 OPERATOR_TOKEN = os.environ.get("OPERATOR_TOKEN") or secrets.token_urlsafe(18)
 SESSION_TTL = 8 * 3600
 
+if not USER_TOKEN_KEY:
+    print("[webui] USER_TOKEN_KEY not set: user_token is empty, so ENC will decrypt nothing", flush=True)
 if "OPERATOR_TOKEN" not in os.environ:
     print(f"[webui] OPERATOR_TOKEN not set; generated one for this run: {OPERATOR_TOKEN}", flush=True)
 
@@ -60,6 +66,16 @@ def _unsign(token: str | None) -> dict | None:
         return None
     data = json.loads(base64.urlsafe_b64decode(body))
     return data if data.get("exp", 0) > time.time() else None
+
+
+def _sign_user_token(s: dict, u: dict) -> str:
+    """Who is asking, for enc-keys. Same format as _sign, but its own key, so ENC cannot forge login cookies."""
+    if not USER_TOKEN_KEY:
+        return ""
+    payload = {"kind": "user_token", "username": u["username"], "role": u["role"], "staff_id": u["staff_id"],
+               "sid": s["sid"], "exp": time.time() + USER_TOKEN_TTL}
+    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    return f"{body}.{hmac.new(USER_TOKEN_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()}"
 
 
 def _check_password(user: dict, password: str) -> bool:
@@ -163,8 +179,10 @@ async def chat(request: Request,
 
     if AGENT_URL:
         try:
-            async with httpx.AsyncClient(timeout=120) as client:
-                r = await client.post(f"{AGENT_URL}/chat", json=request_body)
+            async with httpx.AsyncClient(timeout=180) as client:
+                headers = {"Authorization": f"Bearer {GATEWAY_WEBUI_TOKEN}"} if GATEWAY_WEBUI_TOKEN else {}
+                r = await client.post(f"{AGENT_URL}/chat", json=request_body | {"user_token": _sign_user_token(s, u)},
+                                      headers=headers)
             r.raise_for_status()
             result = r.json()
         except httpx.HTTPError as e:

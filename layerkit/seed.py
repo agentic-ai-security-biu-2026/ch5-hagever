@@ -76,6 +76,7 @@ def seed(db_path: str | os.PathLike) -> None:
         db.executemany("INSERT OR IGNORE INTO contacts VALUES (?, ?, ?, ?)", CONTACTS)
         db.executemany("INSERT OR IGNORE INTO care_team VALUES (?, ?)", CARE_TEAM)
         db.commit()
+    os.chmod(db_path, 0o666)  # the gateway and twin-api run as different users and both write here
 
 
 if __name__ == "__main__":
