@@ -16,7 +16,6 @@ services:
     networks: [control]   # internal only: Docker publishes no port here, so nothing on the host reaches it
     environment:
       LOG_STATE_DIR: /state
-      LAYER_STATE_DIR: /layers
       LOG_READ_TOKEN: ${LOG_READ_TOKEN:?set LOG_READ_TOKEN in .env}
       LOG_TOKEN_GATEWAY: ${LOG_TOKEN_GATEWAY:-}
       LOG_TOKEN_DATA: ${LOG_TOKEN_DATA:-}
@@ -31,7 +30,6 @@ services:
       LOG_TOKEN_WEBUI: ${LOG_TOKEN_WEBUI:-}
     volumes:
       - log-state:/state
-      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
 
 networks:
   control: {internal: true}

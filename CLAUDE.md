@@ -30,7 +30,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `BOX` | Sandboxed tool runner, Landlock for read/write/exec, no shell, program allowlist | `box-runner` | spec: NET+BOX PDF |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | spec: `specs/09-DLP.md` |
 | `QUAR` | Contact tracing (ours): on any block, quarantine what the attack touched; manager alert; only the manager releases; binds the agent only | `quar-api`, checked in `datatools.py` | spec: `specs/03-QUAR.md` |
-| `LOG` | Foundation. Hash-chained append-only audit log | `log-api` | **built** on `feat/foundation` (web UI part of §7 not yet) |
+| — | `LOG`: foundation, **no switch** (not a defence layer; every layer records its decision right after enforcing). Hash-chained append-only audit log | `log-api` | **built** on `feat/foundation` (web UI part of §7 not yet) |
 | `ID` | Foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | spec: `specs/05-gateway-agent.md` §5 |
 
 ## Where the specs are

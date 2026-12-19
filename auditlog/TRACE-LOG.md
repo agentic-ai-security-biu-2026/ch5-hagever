@@ -12,7 +12,6 @@ layers, which are not built yet.
 | L4 | The last entries are removed on disk | `/verify` alone says `ok`; with the saved head: `head_mismatch`. The `/operator` line with `rolled_back` is not built yet | `test_04_cut_tail_needs_the_saved_head` |
 | L5 | The data tools' token writes a fake `VAL` `allow` | `403`, nothing stored | `test_07_writer_may_report_only_its_layers` |
 | L6 | A blocked attack is retried with the same `event_id` to flood the log | Stored once | `test_09_same_event_id_stored_once` |
-| L7 | The operator switches `LOG` off, an attack runs, the switch goes back on | The chain holds `log_off` and `log_on` around the gap; `/verify` is `ok` | `test_13_switch_off_leaves_marked_gap` |
+| L7 | Hide an attack by switching logging off | Not possible: `LOG` has no switch and is not on `/operator` | `test_13_log_has_no_switch` |
 
-**`LOG` off:** nothing is stored while it is off (L7 is that column). Detection of L2 to L4 works on whatever was
-stored, switch or no switch.
+`LOG` has no switch, so there is no "`LOG` off" column. It is not a counted layer.

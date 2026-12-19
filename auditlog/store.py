@@ -4,7 +4,6 @@ import json
 import sqlite3
 import threading
 import time
-import uuid
 from pathlib import Path
 
 ZERO = "0" * 64
@@ -25,7 +24,6 @@ CREATE INDEX IF NOT EXISTS events_request ON events (request_id);
 CREATE INDEX IF NOT EXISTS events_session ON events (session_id);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'append only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'append only'); END;
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 FILTERS = ("request_id", "session_id", "layer", "kind", "verdict")
@@ -58,42 +56,27 @@ class Store:
         row = self.db.execute("SELECT seq, line FROM events ORDER BY seq DESC LIMIT 1").fetchone()
         return {"seq": row[0], "hash": json.loads(row[1])["hash"]} if row else {"seq": 0, "hash": ZERO}
 
-    def append(self, writer: str, event: dict, switched_off: bool) -> dict:
-        """Store `event` as `writer`. Handles the LOG switch (section 8) and repeated event_ids."""
+    def append(self, writer: str, event: dict) -> dict:
+        """Store `event` as `writer`. A repeated event_id gets the first answer and stores nothing.
+
+        LOG has no switch: it records whatever the layers send, always.
+        """
         with self.lock:
             known = self.db.execute("SELECT seq, line FROM events WHERE event_id = ?", (event["event_id"],)).fetchone()
             if known:
                 return {"seq": known[0], "hash": json.loads(known[1])["hash"], "stored": True}
-            was_off = self._meta("switch") == "off"
-            if switched_off and was_off:
-                return {"stored": False}
-            written = []
             try:
                 self.db.execute("BEGIN IMMEDIATE")
-                if switched_off:
-                    written.append(self._insert("LOG", self._own("log_off")))
-                    self._set_meta("switch", "off")
-                else:
-                    if was_off:
-                        written.append(self._insert("LOG", self._own("log_on")))
-                        self._set_meta("switch", "on")
-                    written.append(self._insert(writer, event))
+                entry = self._insert(writer, event)
                 self.db.execute("COMMIT")
             except sqlite3.Error as e:
                 if self.db.in_transaction:
                     self.db.execute("ROLLBACK")
                 raise StoreError(str(e)) from e
-            for entry in written:  # a second copy, for the container log collector
-                print(canonical(entry).decode("utf-8"), flush=True)
-                if entry["seq"] % HEAD_EVERY == 0:
-                    print(f"HEAD {entry['seq']} {entry['hash']}", flush=True)
-            if switched_off:
-                return {"stored": False}
-            return {"seq": written[-1]["seq"], "hash": written[-1]["hash"], "stored": True}
-
-    def _own(self, reason: str) -> dict:
-        return {"event_id": str(uuid.uuid4()), "kind": "admin", "layer": "LOG", "request_id": "", "session_id": "",
-                "reasons": [reason]}
+            print(canonical(entry).decode("utf-8"), flush=True)  # a second copy, for the container log collector
+            if entry["seq"] % HEAD_EVERY == 0:
+                print(f"HEAD {entry['seq']} {entry['hash']}", flush=True)
+            return {"seq": entry["seq"], "hash": entry["hash"], "stored": True}
 
     def _insert(self, writer: str, event: dict) -> dict:
         head = self._head()
@@ -104,13 +87,6 @@ class Store:
                         (entry["seq"], entry["event_id"], entry.get("request_id", ""), entry.get("session_id", ""),
                          entry["layer"], entry["kind"], entry.get("verdict"), canonical(entry).decode("utf-8")))
         return entry
-
-    def _meta(self, key: str) -> str | None:
-        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
-        return row[0] if row else None
-
-    def _set_meta(self, key: str, value: str) -> None:
-        self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
 
     def lines(self) -> list[str]:
         with self.lock:

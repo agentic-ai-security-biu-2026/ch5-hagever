@@ -31,7 +31,7 @@ network is internal. Services that use it join `control`.
 
 | Method and path | Token | Answer |
 | --- | --- | --- |
-| `POST /events` | writer | `{"seq", "hash", "stored": true}`; `{"stored": false}` while `LOG` is switched off |
+| `POST /events` | writer | `{"seq", "hash", "stored": true}` |
 | `GET /events` | read | `{"events": [...], "head": {...}}`; filters `after_seq`, `limit` (≤ 1000), `request_id`, `session_id`, `layer`, `kind`, `verdict` |
 | `GET /head` | read | `{"seq", "hash"}` |
 | `GET /verify` | read | `{"ok": true, "count", "head"}` or `{"ok": false, "first_bad_seq", "problem", "entry"}` |
@@ -62,10 +62,11 @@ delivered go to the spool and are sent first, in order, next time; a `4xx` is a 
 dropped. The spool holds at most 10,000 events; when it overflowed, one `admin` event `spool_dropped:<n>` follows.
 With `url` empty, `emit` prints the event (for unit tests only).
 
-## The `LOG` switch
+## No switch
 
-While `LOG` is in `DISABLE_LAYERS`, nothing is stored, but the service writes one `log_off` entry of its own when the
-switch flips and one `log_on` entry before the next stored event. The gap is in the chain, marked.
+`LOG` is not a defence layer, so it is not on `/operator` and reads no switch. It is the step every layer takes right
+after it decides: enforce first, then record. Switching a counted layer off changes what that layer enforces, never
+the record of it.
 
 ## Test
 
@@ -85,6 +86,7 @@ Results: [TRACE-LOG.md](TRACE-LOG.md).
 - A writer with a valid token can write false entries for its own layers. `LOG` proves who wrote an entry and that
   it was not changed afterwards, not that it is true.
 - Events spooled during an outage arrive late: `seq` order is arrival order, not event order.
-- With the switch off there is a gap. It is marked, not filled.
+- An outage of `log-api` delays entries (they wait in each layer's spool) rather than losing them, unless a spool
+  overflows, which is itself logged.
 - Not built yet (web UI, `specs/01-LOG.md` section 7): switch changes emitted as `admin` events by the web UI, and
   the `Audit log: N entries, chain intact` line on `/operator` with the saved head.

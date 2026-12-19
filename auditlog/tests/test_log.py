@@ -28,10 +28,8 @@ def env():
 @pytest.fixture
 def svc(tmp_path):
     (tmp_path / "state").mkdir()
-    (tmp_path / "layers").mkdir()
-    app = create_app(str(tmp_path / "state"), str(tmp_path / "layers"), env())
+    app = create_app(str(tmp_path / "state"), env())
     client = TestClient(app)
-    client.layers = tmp_path / "layers"
     client.db = tmp_path / "state" / "log.sqlite"
     return client
 
@@ -182,17 +180,11 @@ def test_12_concurrent_writers(svc):
     assert read(svc, "/verify").json()["ok"] is True
 
 
-def test_13_switch_off_leaves_marked_gap(svc):
-    post(svc, "TWIN", ev())
-    (svc.layers / "disable_layers.env").write_text("DISABLE_LAYERS=SAN,LOG\n")
-    for _ in range(3):
-        assert post(svc, "TWIN", ev()).json() == {"stored": False}
-    (svc.layers / "disable_layers.env").write_text("DISABLE_LAYERS=SAN\n")
-    assert post(svc, "TWIN", ev()).json()["stored"] is True
-    entries = [json.loads(l) for l in lines(svc)]
-    assert [(e["writer"], e.get("reasons")) for e in entries] == [
-        ("TWIN", ["x"]), ("LOG", ["log_off"]), ("LOG", ["log_on"]), ("TWIN", ["x"])]
-    assert read(svc, "/verify").json()["ok"] is True
+def test_13_log_has_no_switch():
+    """LOG is not a defence layer: the operator page cannot turn it off, and the service reads no switch."""
+    layers = json.loads((ROOT / "webui" / "data" / "layers.json").read_text())["layers"]
+    assert "LOG" not in {l["id"] for l in layers}
+    assert "switches" not in (ROOT / "auditlog" / "api.py").read_text()
 
 
 class _Stub(http.server.ThreadingHTTPServer):
@@ -271,7 +263,7 @@ def test_15_command_line(svc, tmp_path):
 
 def test_duplicate_token_values_refuse_to_start(tmp_path):
     with pytest.raises(RuntimeError):
-        create_app(str(tmp_path), str(tmp_path), {"LOG_TOKEN_TWIN": "same", "LOG_TOKEN_DATA": "same",
+        create_app(str(tmp_path), {"LOG_TOKEN_TWIN": "same", "LOG_TOKEN_DATA": "same",
                                                   "LOG_READ_TOKEN": "r"})
 
 

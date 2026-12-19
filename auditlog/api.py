@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from auditlog.store import Store, StoreError
 from auditlog.verify import verify_lines
-from layerkit.switches import is_off
 
 MAX_BODY = 16 * 1024
 WRITERS_FILE = Path(__file__).with_name("writers.json")
@@ -83,10 +82,9 @@ def _load_tokens(env) -> tuple[dict[str, str], dict[str, list[str]]]:
     return tokens, allowed
 
 
-def create_app(state_dir: str | None = None, layer_state_dir: str | None = None, env=None) -> FastAPI:
+def create_app(state_dir: str | None = None, env=None) -> FastAPI:
     env = os.environ if env is None else env
     state = Path(state_dir or env.get("LOG_STATE_DIR", "/state"))
-    layers = layer_state_dir or env.get("LAYER_STATE_DIR", "/layers")
     read_token = env.get("LOG_READ_TOKEN", "")
     tokens, allowed = _load_tokens(env)
     store = Store(state / "log.sqlite")
@@ -114,7 +112,7 @@ def create_app(state_dir: str | None = None, layer_state_dir: str | None = None,
             return Response(status_code=401)
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
-    @app.post("/events")
+    @app.post("/events")  # no switch: every layer's decision is recorded, always
     async def post_event(request: Request):
         writer = writer_of(request)
         if writer is None:
@@ -130,7 +128,7 @@ def create_app(state_dir: str | None = None, layer_state_dir: str | None = None,
             raise HTTPException(403, f"{writer} may not report {event.layer}")
         data = event.model_dump(exclude_unset=True, exclude={"user"} if event.user is None else set())
         try:
-            return store.append(writer, data, is_off("LOG", layers))
+            return store.append(writer, data)
         except StoreError:
             raise HTTPException(503, "the entry was not stored")
 

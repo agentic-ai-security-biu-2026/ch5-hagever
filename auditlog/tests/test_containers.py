@@ -25,9 +25,8 @@ print(urllib.request.urlopen(req, timeout=5).read().decode())
 
 
 @pytest.fixture(scope="module")
-def stack(tmp_path_factory):
-    layers = tmp_path_factory.mktemp("layers")
-    env = {**os.environ, **TOKENS, "LAYER_STATE_DIR": layers.as_posix()}
+def stack():
+    env = {**os.environ, **TOKENS}
 
     def compose(*args, check=True):
         done = subprocess.run([*COMPOSE, *args], env=env, capture_output=True, text=True)
