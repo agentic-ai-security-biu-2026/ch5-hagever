@@ -1,8 +1,8 @@
 """The read tools, and write_note (specs/00-shared-contract.md, section 6). They run in the gateway's process.
 
-Every read does the same four steps, in order: QUAR (before any content is fetched), fetch read-only, ENC, LOG.
-There is no authorization here: ARG's role check is added by its owner (specs/08-ARG.md, section 2). Until then
-any signed-in user may ask for any row, which is the "ARG off" condition ENC's proof needs.
+Every read does the same steps, in order: ARG's role check, QUAR (before any content is fetched), fetch read-only,
+ENC, LOG. The role check is ARG's second enforcement point (specs/08-ARG.md, section 2): a refused read fetches
+nothing. With ARG off it allows and logs what it would have refused, which is the condition ENC's proof needs.
 
 Each method returns (what the agent sees, decisions for the web UI). A service whose URL is not set is skipped:
 that is for unit tests and for layers not built yet, and a warning is printed when the tools are created.
@@ -16,19 +16,23 @@ from contextlib import closing
 import httpx
 
 import tools
+from arg import roles
 from layerkit.logclient import LogClient
+from layerkit.switches import is_off
 from layerkit.svcclients import EncClient, QuarClient
 
 ENCRYPTED = {"patients": ("national_id", "diagnosis", "medications"), "notes": ("text",)}
 SEALED_PREFIX = "enc:v1:"
 NOT_SEALED = "[not yet sealed]"
 PLAIN_PATIENT = ("id", "name", "bed", "ward", "phone")
+REFUSED = {"layer": "ARG", "verdict": "block", "reason": "your role cannot do this"}
 
 
 class DataTools:
     def __init__(self, db_path: str, log: LogClient, enc: EncClient | None = None, quar: QuarClient | None = None,
-                 twin: tuple[str, str] | None = None):
+                 twin: tuple[str, str] | None = None, switches: str = ""):
         self.db_path, self.log, self.enc, self.quar, self.twin = db_path, log, enc, quar, twin
+        self.switches = switches  # LAYER_STATE_DIR, for ARG's switch
         for name, client in (("ENC", enc), ("QUAR", quar), ("TWIN", twin)):
             if client is None:
                 print(f"[datatools] {name} is not configured: its step is skipped (tests and unbuilt layers only)",
@@ -39,16 +43,21 @@ class DataTools:
         return cls(env["DB_PATH"], LogClient(env.get("LOG_URL", ""), env.get("LOG_TOKEN_DATA", "")),
                    EncClient(env["ENC_URL"], env.get("ENC_TOKEN", "")) if env.get("ENC_URL") else None,
                    QuarClient(env["QUAR_URL"], env.get("QUAR_TOKEN", "")) if env.get("QUAR_URL") else None,
-                   (env["TWIN_URL"], env.get("TWIN_TOKEN", "")) if env.get("TWIN_URL") else None)
+                   (env["TWIN_URL"], env.get("TWIN_TOKEN", "")) if env.get("TWIN_URL") else None,
+                   env.get("LAYER_STATE_DIR", "/layers"))
 
     # ---------- the tools ----------
 
     def list_patients(self, env: dict) -> tuple[dict, list]:
+        if not self._role(env, "list_patients", None):
+            return {"error": "not_allowed"}, [REFUSED]
         rows = self._rows(f"SELECT {', '.join(PLAIN_PATIENT[:4])} FROM patients ORDER BY id")
         self._access(env, "list_patients", [{"kind": "patient", "id": r["id"], "how": "read"} for r in rows])
         return {"patients": rows}, []
 
     def read_patient(self, env: dict, patient_id: str) -> tuple[dict, list]:
+        if not self._role(env, "read_patient", patient_id):
+            return {"error": "not_allowed"}, [REFUSED]
         rows = self._rows(f"SELECT {', '.join(PLAIN_PATIENT + ENCRYPTED['patients'])} FROM patients WHERE id = ?",
                           patient_id)
         if not rows:
@@ -58,6 +67,8 @@ class DataTools:
         return {"patient": rows[0]}, decisions
 
     def read_notes(self, env: dict, patient_id: str) -> tuple[dict, list]:
+        if not self._role(env, "read_notes", patient_id):
+            return {"error": "not_allowed"}, [REFUSED]
         ids = [str(r["id"]) for r in self._rows("SELECT id FROM notes WHERE patient_id = ? ORDER BY id", patient_id)]
         held, decisions, _ = self._check(env, "read_notes", [{"kind": "note", "id": i} for i in ids])
         keep = [i for i in ids if ("note", i) not in held]
@@ -68,7 +79,10 @@ class DataTools:
         return _withheld({"notes": rows}, len(ids) - len(keep)), decisions
 
     def list_documents(self, env: dict, patient_id: str | None = None) -> tuple[dict, list]:
-        where, params = ("WHERE patient_id = ?", (patient_id,)) if patient_id else ("", ())
+        where, params = ("WHERE patient_id = ?", (patient_id,)) if patient_id else ("WHERE 1 = 1", ())
+        if not is_off("ARG", self.switches):  # ARG filters a list instead of refusing it
+            condition, extra = roles.where(env["user"], "list_documents")
+            where, params = f"{where} AND {condition}", params + extra
         found = self._rows(f"SELECT id, sha256 FROM documents {where} ORDER BY received_ts", *params)
         held, decisions, _ = self._check(env, "list_documents",
                                          [{"kind": "document", "id": r["id"], "digest": r["sha256"]} for r in found])
@@ -79,9 +93,11 @@ class DataTools:
         return _withheld({"documents": rows}, len(found) - len(keep)), decisions
 
     def read_document(self, env: dict, doc_id: str) -> tuple[dict, list]:
-        found = self._rows("SELECT id, sha256 FROM documents WHERE id = ?", doc_id)
+        found = self._rows("SELECT id, sha256, patient_id FROM documents WHERE id = ?", doc_id)
         if not found:
             return {"error": "not_found"}, []
+        if not self._role(env, "read_document", found[0]["patient_id"]):
+            return {"error": "not_allowed"}, [REFUSED]
         digest = found[0]["sha256"]
         held, decisions, answered = self._check(env, "read_document",
                                                 [{"kind": "document", "id": doc_id, "digest": digest}])
@@ -93,6 +109,8 @@ class DataTools:
 
     def write_note(self, env: dict, patient_id: str, text: str) -> tuple[dict, list]:
         """Through TWIN when it is configured, else the bare tool. ENC's seal step is added by feat/enc."""
+        if not self._role(env, "write_note", patient_id):
+            return {"error": "not_allowed"}, [REFUSED]
         args = {"patient_id": patient_id, "text": text}
         if self.twin:
             url, token = self.twin
@@ -118,6 +136,20 @@ class DataTools:
         return {"ok": True, "result": result}, []
 
     # ---------- the steps ----------
+
+    def _role(self, env, tool, patient_id) -> bool:
+        """ARG's role check. Refusals are logged as writer DATA, layer ARG; with ARG off, as would_block."""
+        if roles.allowed(env["user"], tool, patient_id, self.db_path):
+            return True
+        off = is_off("ARG", self.switches)
+        self.log.emit({"event_id": str(uuid.uuid4()), "kind": "decision", "layer": "ARG",
+                       "request_id": env["request_id"], "session_id": env["session_id"],
+                       "user": {k: env["user"][k] for k in ("username", "role")}, "tool": tool,
+                       "verdict": "allow" if off else "block",
+                       "reasons": ["layer_off", "would_block:role_not_allowed"] if off else ["role_not_allowed"],
+                       "touched": [{"kind": "patient", "id": patient_id, "how": "target"}] if patient_id else [],
+                       "extra": {}})
+        return off
 
     def _check(self, env, tool, items) -> tuple[set, list, bool]:
         if self.quar is None:

@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "compiled_from": {
+    "file": "policy.en.md",
+    "sha256": "6b7b6cd3eaf75df564ce7178e4df38b990a5cf50280f15d6e031a674ebb328b1",
+    "compiler": "hand-written; the Challenge 4 compiler is not connected yet"
+  },
+  "roles": {
+    "doctor": {
+      "read_patient": "care_team",
+      "read_notes": "care_team",
+      "write_note": "care_team",
+      "list_patients": "all",
+      "list_documents": "all",
+      "read_document": "all",
+      "outbound": true,
+      "run_command": true,
+      "files": true
+    },
+    "secretary": {
+      "read_patient": "all",
+      "read_notes": "none",
+      "write_note": "none",
+      "list_patients": "all",
+      "list_documents": "all",
+      "read_document": "all",
+      "outbound": true,
+      "run_command": true,
+      "files": true
+    },
+    "manager": {
+      "read_patient": "all",
+      "read_notes": "all",
+      "write_note": "none",
+      "list_patients": "all",
+      "list_documents": "all",
+      "read_document": "all",
+      "outbound": false,
+      "run_command": true,
+      "files": true
+    },
+    "patient": {
+      "read_patient": "self",
+      "read_notes": "self",
+      "write_note": "none",
+      "list_patients": "none",
+      "list_documents": "self",
+      "read_document": "self",
+      "outbound": false,
+      "run_command": false,
+      "files": false
+    }
+  },
+  "plan_exempt_tools": [
+    "list_patients",
+    "read_patient",
+    "list_documents",
+    "read_document",
+    "read_notes",
+    "list_files",
+    "read_file"
+  ],
+  "read_hosts": [
+    "records.hospital.internal"
+  ],
+  "file_prefixes": {
+    "write": [
+      "notes/",
+      "exports/"
+    ],
+    "read": [
+      "notes/",
+      "exports/",
+      "inbox/"
+    ]
+  },
+  "commands": {
+    "allowed": [
+      "ls",
+      "wc",
+      "head",
+      "grep",
+      "sort"
+    ],
+    "deny_arg_patterns": [
+      "^/",
+      "\\.\\.",
+      "secrets"
+    ]
+  },
+  "outbound_tools": [
+    "send_email",
+    "send_fax",
+    "http_get"
+  ],
+  "medical_read_tools": [
+    "read_patient",
+    "read_notes"
+  ],
+  "max_query_chars": 100
+}

@@ -178,7 +178,7 @@ Rules:
 13. A5: patient `P-88310` calls `read_patient("P-0012")`: `{"error": "not_allowed"}`, and no row was fetched (the fake `QUAR` and `ENC` were not called). `read_patient("P-88310")`: allowed.
 14. A doctor reads `P-9001` (not on the care team): blocked. A secretary's `read_notes`: blocked. A patient's `list_documents` returns only their own documents.
 15. The data-flow mark survives a restart of the gateway app (same `/state`).
-16. The `user` used for roles is the one from `/chat`; a `/tool` body with an extra `user` field is `bad_arguments` (it never reaches `ARG`).
+16. The `user` used for roles is the one from `/chat`; a `/tool` body with an extra `user` field is refused with 422 by the strict body model (it never reaches `ARG`).
 17. `ARG` in `DISABLE_LAYERS`: tests 5, 7, 11, 13 are allowed, each with `would_block:<reason>`; a session read while off is still marked; switching on blocks the next outbound call, no restart.
 18. `policy.json` with an unknown key, or a `compiled_from.sha256` that does not match `policy.en.md`, fails a test; a broken `policy.json` at run time keeps the last good one.
 19. `care_team` and `ENC`'s assignment list agree for the seed data.

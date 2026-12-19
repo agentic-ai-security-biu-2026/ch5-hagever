@@ -39,8 +39,9 @@ def destination(tool: str, twin_on: bool) -> str:
 
 
 class Pipeline:
-    def __init__(self, services: dict, datatools, log, state_dir: str, db_path: str):
+    def __init__(self, services: dict, datatools, log, state_dir: str, db_path: str, arg_state: str):
         self.services, self.data, self.log, self.state_dir, self.db_path = services, datatools, log, state_dir, db_path
+        self.arg = arg.Context(state_dir, db_path, arg_state)
 
     def run(self, turn, tool: str, args, call_id: str = "") -> dict:
         turn.steps += 1
@@ -69,12 +70,14 @@ class Pipeline:
     # ---------- the steps ----------
 
     def _arg(self, turn, env) -> None:
-        decision = arg.check({"tool": env["tool"], "args": env["args"]}, turn)
-        if is_off("ARG", self.state_dir):
-            decision = {"verdict": "allow", "reasons": ["layer_off"] + [f"would_block:{r}" for r in
-                                                                       decision.get("reasons", [])
-                                                                       if decision["verdict"] == "block"]}
-        self._emit(env, "ARG", decision["verdict"], decision.get("reasons", []))
+        """ARG reads its own switch: off, it allows and says what it would have blocked."""
+        decision = arg.check({"tool": env["tool"], "args": env["args"]}, turn, self.arg)
+        target = decision.get("target", "")
+        kind, _, value = target.partition(":")  # patient:P-1, file:notes/x, or fax:/email:/url:/command: as url
+        touched = [{"kind": kind if kind in ("patient", "file") else "url",
+                    "id": value if kind in ("patient", "file") else target, "how": "target"}] if target else []
+        self._emit(env, "ARG", decision["verdict"], decision.get("reasons", []), touched=touched,
+                   extra={"marked": decision.get("marked", [])})
         if decision["verdict"] == "block":
             raise Blocked(NOT_ALLOWED, {"layer": "ARG", "verdict": "block", "reason": decision.get("reason", "")})
 
@@ -181,14 +184,14 @@ class Pipeline:
                 if (col in SENSITIVE or (tool == "read_notes" and col == "text")) and isinstance(value, str):
                     turn.record_values.setdefault(col, []).append(value)
         if ids:
-            arg.note_read(turn.session_id, ids)
+            arg.note_read(self.arg, turn.session_id, ids)
 
-    def _emit(self, env, layer, verdict, reasons, touched=None) -> None:
+    def _emit(self, env, layer, verdict, reasons, touched=None, extra=None) -> None:
         """One event as writer GATEWAY: a decision of ID, ARG or the relayed TWIN, or an access TWIN made."""
         event = {"event_id": str(uuid.uuid4()), "kind": "decision" if verdict else "access",
                  "layer": layer, "request_id": env["request_id"], "session_id": env["session_id"],
                  "user": _public(env["user"]), "tool": env["tool"], "reasons": list(reasons)[:20],
-                 "touched": touched or [], "extra": {}}
+                 "touched": touched or [], "extra": extra or {}}
         if verdict:
             event["verdict"] = verdict
         self.log.emit(event)
