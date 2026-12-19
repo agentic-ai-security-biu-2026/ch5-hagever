@@ -51,7 +51,7 @@ One piece per session. Suggested prompt:
 6. **The web UI talks to the gateway, not the agent** (`05`, section 2). The agent is reachable only from the gateway, and never sees `user_token`.
 7. **`SAN`, `VAL` and `DLP` each read their own switch.** The gateway reads only the `ID`, `ARG` and `TWIN` switches, and fails closed when a layer's container does not answer, even if that layer is off.
 8. **With `TWIN` off, writes and sends go to `box-runner`**, not to `twin-api`'s direct mode, so `BOX` still binds them (`05`, section 3).
-9. **`VAL`'s committee is drawn inside `val-api`**, not in the gateway: the agent and the gateway have no input to the draw (`07`, section 4). `PLAN.md` said "the gateway draws".
+9. **`VAL`'s committee is drawn inside `val-api`**, not in the gateway: the agent and the gateway have no input to the draw (`07`, section 4). `07` was simplified on 19 Dec: one question, one prompt, a committee of 3 random models that must agree, no risk tiers (it had three questions, risk-scaled k and a lock). `PLAN.md` said "the gateway draws".
 10. **`ARG` authorizes on the user the gateway received from the web UI**, not on `user_token`; the gateway does not get `USER_TOKEN_KEY` (`08`, section 2).
 11. **Record and replay** of model answers, so judges can re-run `TRACE.md` without a Token Factory key (`05`, section 6.4).
 12. **Each layer writes to `LOG` as its own writer**: `writers.json` changes as in `05`, section 7.

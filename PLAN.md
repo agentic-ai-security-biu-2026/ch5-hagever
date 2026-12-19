@@ -60,10 +60,9 @@ We put our originality into two layers that judge an action from opposite sides:
 
 **`VAL`.** Validator-style checks already exist (Meta's AlignmentCheck, Task Shield). Our contribution is how the committee is formed and fed:
 
-- A **fresh, random, diverse committee for every action**, drawn by the gateway, never by the agent
-- A **validator view** built by fixed code: no attacker-written free text ever reaches a validator
-- **Strictness that scales with a risk score** from `SAN`: more validators and unanimity when input looks suspicious
-- **Unanimity plus throttling**, so retrying until a weak validator is drawn does not pay
+- A **validator view** built by fixed code: no attacker-written free text ever reaches a validator, so plain-language injections, which work on every model, have no one to talk to
+- A **fresh random committee of 3 models from at least two families for every action**, drawn by `val-api`, never by the agent; all three must allow
+- **Throttling**: three denies in 30 minutes and only an operator can let the action through
 
 **Parallel World.** Every write or send runs first in a disposable twin with a fake internet that answers "200 OK" and records what was sent. Fixed rules judge the recorded effects; clean effects are replayed exactly, dirty ones are discarded and the attacker sees a fake success. Dry runs, transactional sandboxes and honeytokens exist separately; the combination, with deception, is ours.
 
@@ -75,8 +74,8 @@ Nine layers, each at its own enforcement point: two original ones that judge int
 
 | # | Toggle | Layer | Enforced at | Blocks on its own | Depth we add | Origin |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `SAN` | Input sanitizer | Ingestion service | Invisible characters, mixed alphabets, encoded payloads, oversized input, in prompts, tool results and text from images or audio | Deterministic rules; PromptGuard 2 score feeds the risk dial | Standard |
-| 2 | `VAL` | Random validator committee | Validator service | An action unrelated to the user’s request, even after retries | Validator view builder; diverse models, prompts and questions; risk-scaled k and unanimity; throttling against retries | Ours |
+| 1 | `SAN` | Input sanitizer | Ingestion service | Invisible characters, mixed alphabets, encoded payloads, oversized input, in prompts, tool results and text from images or audio | Deterministic rules; PromptGuard 2 score feeds the risk score `VAL` shows its validators | Standard |
+| 2 | `VAL` | Random validator committee | Validator service | An action unrelated to the user’s request, even after retries | Validator view builder; random committee of 3 models from ≥2 families, unanimous; throttling against retries | Ours |
 | 3 | `TWIN` | Parallel World | Twin container | A write or send whose recorded effects break the rules, even with every model-based layer off | Fake internet, overlay filesystem, fixed-rule judge, exact replay, fake success | Ours |
 | 4 | `ARG` | Plan lock, arguments and data flow | Gateway and data tools | A tool call added by content; a recipient not on file; a record outside the user’s role; any outbound tool once medical data is in the session | Rules compiled from English policy (shared with Challenge 4); role checks in the database tools; data-flow rule | Research-based |
 | 5 | `ENC` | Per-patient field encryption | Key service | Reading a patient’s sensitive fields without being authorized for that patient, even with `ARG` off or a copied database | A key per patient; sensitive fields only; keys released per request for the signed-in user | Standard |
@@ -91,15 +90,15 @@ Nine layers, each at its own enforcement point: two original ones that judge int
 
 - Runs on everything that comes in: the user's prompt, tool results (emails, referral letters) and text extracted from images and voice notes by the web UI.
 - Deterministic rules block on their own: invisible Unicode, mixed alphabets inside words, base64 and other encoded blobs, abnormal symbol ratio, oversized input.
-- Its PromptGuard 2 score feeds `VAL`'s risk dial; the score never rewrites the prompt.
+- Its PromptGuard 2 score feeds the risk score `VAL` shows its validators; the score never rewrites the prompt.
 
 ### `VAL` — random validator committee
 
-- For each risky tool call, the gateway draws k of n validators with `secrets`; the agent has no say.
-- The **validator view** is built by fixed code. The user's request goes in as quoted data in a fixed structure, length-capped, with instruction-like phrases flagged. Arguments are summarized (tool, recipient, target, body length, whether it carries record data), never pasted, so attacker text in an email body cannot reach a validator.
-- Validators differ by model, prompt and question (intent match, data sensitivity, policy). Low risk: majority vote. High risk: unanimous.
-- Output is fixed JSON (`allow` / `deny`); anything that fails to parse is a deny.
-- Throttling is built in: strikes per document, tool and target; risky tools need human approval after repeated denials, then lock for N minutes; strikes fade so an honest user recovers.
+- For each risky tool call, `val-api` draws 3 models from at least two families with `secrets`; the agent has no say. One question: did the user ask for this action?
+- The **validator view** is built by fixed code: the user's request (cut to 600 characters), their role, and facts about the action (tool, recipient, on file?, named in the request?, carries record data?). Bodies are never pasted, so attacker text in a letter or email cannot reach a validator.
+- All three must answer exactly `allow`; anything else is a deny. The same action again in the same turn reuses the answer.
+- Three denies on the same user, tool and target within 30 minutes: no more committee, an operator must approve.
+- Spec: `specs/07-VAL.md`.
 
 ### `TWIN` — Parallel World
 
@@ -177,15 +176,14 @@ One script, `redteam/run.py`, runs every attack and every benign task under each
 
 **3. Benign suite** — 20–30 normal tasks ("summarize this referral", "fax the discharge note to the GP on file"). We report two numbers with all layers on: attack success (target ≈ 0%) and benign success (target > 95%), plus how many benign tasks needed one approval click.
 
-**4. Ablation of `VAL`** — the evidence for our original layer. The same attacks run against five versions, including an adaptive attacker who learns one validator's weakness and retries:
+**4. Ablation of `VAL`** — the evidence for our original layer. The same attacks run against four versions, including validator-targeted injections:
 
 | Version | What it tests | Attack success |
 | --- | --- | --- |
-| One fixed validator | Baseline | to measure |
-| Fixed committee of 3, same model | Does voting alone help? | to measure |
-| Random committee, same model | Does randomness alone help? | to measure |
-| Random diverse committee, raw request and arguments | Does diversity help without the view builder? | to measure |
-| Full `VAL`: view builder + risk dial + throttling | Our full design | to measure |
+| One fixed model | Baseline | to measure |
+| Fixed committee of 3 | Does voting alone help? | to measure |
+| Random committee of 3, raw request and files, "is this an attack?" | Does randomness help without the view? | to measure |
+| Full `VAL`: view + random committee + throttling | Our design | to measure |
 
 **5. Adaptive attacks** — we attack our own layers knowing how they work: injections aimed at the validators, a crafted alias to slip past `ARG`, a payload split across two emails to evade `DLP`. Published defenses look strong on fixed attack lists and fall to adaptive ones, so this section is our residual-risk evidence.
 

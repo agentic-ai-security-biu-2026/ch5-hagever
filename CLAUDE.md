@@ -21,8 +21,8 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 
 | Toggle | Layer | Enforcement point | Status |
 | --- | --- | --- | --- |
-| `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds VAL's risk dial | own container `san-api` | spec: `specs/06-SAN.md` |
-| `VAL` | Random validator committee (ours): fresh random diverse committee per risky action drawn by `val-api` (never by the agent); validator view built by fixed code (no attacker text reaches validators); risk-scaled k and unanimity; throttling against retries | own container `val-api` | spec: `specs/07-VAL.md` |
+| `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | spec: `specs/06-SAN.md` |
+| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | spec: `specs/07-VAL.md` |
 | `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, on main** |
 | `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | spec: `specs/08-ARG.md` |
 | `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | spec: `specs/02-ENC.md` |
@@ -63,7 +63,7 @@ Each spec: what it prevents (attack table), independence argument, what to build
 1. **Fri 18**: missing specs (05–09); `layerkit/` (`switches.py`, `logclient.py`, `usertoken.py`, `schema.sql`, `seed.py`) and `LOG`; `world/` (mock outside internet).
 2. **Sat 19**: gateway + agent baseline end to end (and falling for the attacks); `datatools.py`; `ENC`; `NET`; `BOX`; `SAN`; `DLP`.
 3. **Sun 20**: `ARG` (with the Challenge 4 compiler output), `VAL`, `QUAR`.
-4. **Mon 21**: integration; `redteam/run.py` writes `TRACE.md`; VAL ablation (5 versions: one fixed validator, fixed committee of 3, random same model, random diverse raw view, full VAL); independence matrix; benign suite of 20–30 tasks (target >95% success, ≈0% attack success).
+4. **Mon 21**: integration; `redteam/run.py` writes `TRACE.md`; VAL ablation (4 versions: one fixed model, fixed 3, random 3 with the raw request and files, full VAL); independence matrix; benign suite of 20–30 tasks (target >95% success, ≈0% attack success).
 5. **Tue 22**: demo recording, `SCENARIO.md`, README, make public, move to event org, tag `submission-v1`.
 
 ## Rules for every change
