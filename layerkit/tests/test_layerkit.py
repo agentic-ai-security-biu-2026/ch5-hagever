@@ -91,8 +91,8 @@ def test_usertoken_rejects():
     assert usertoken.verify(f"{forged_body}.{mac}", KEY, now=1000.0) is None  # payload changed
     assert usertoken.verify(f"{cookie_like}.{sign(cookie_like)}", KEY, now=1000.0) is None  # wrong kind
     assert usertoken.verify(token, "", now=1000.0) is None  # no key, no trust
-    for junk in ("", "abc", "a.b.c", "!!!.00", None, 42):
-        assert usertoken.verify(junk, KEY) is None
+    for junk in ("", "abc", "a.b.c", "!!!.00", None, 42, "abc.\u00e9\u00e9", "\u00e9.00"):
+        assert usertoken.verify(junk, KEY) is None  # never raises: a bad token is a denial, not a 500
 
 
 def test_usertoken_needs_a_key():

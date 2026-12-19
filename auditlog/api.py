@@ -26,6 +26,7 @@ class Strict(BaseModel):
 class User(Strict):
     username: str = Field(max_length=100)
     role: str = Field(max_length=40)
+    staff_id: str | None = Field(default=None, max_length=40, exclude=True)  # sent in the envelope; not stored
 
 
 class Ref(Strict):
@@ -82,6 +83,19 @@ def _load_tokens(env) -> tuple[dict[str, str], dict[str, list[str]]]:
     return tokens, allowed
 
 
+async def _read_capped(request: Request) -> bytes:
+    """The body, refused with 413 as soon as it is known to pass 16 KB, without reading the rest."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY:
+        raise HTTPException(413, "body larger than 16 KB")
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            raise HTTPException(413, "body larger than 16 KB")
+    return body
+
+
 def create_app(state_dir: str | None = None, env=None) -> FastAPI:
     env = os.environ if env is None else env
     state = Path(state_dir or env.get("LOG_STATE_DIR", "/state"))
@@ -117,9 +131,7 @@ def create_app(state_dir: str | None = None, env=None) -> FastAPI:
         writer = writer_of(request)
         if writer is None:
             raise HTTPException(401)
-        body = await request.body()
-        if len(body) > MAX_BODY:
-            raise HTTPException(413, "body larger than 16 KB")
+        body = await _read_capped(request)
         try:
             event = Event.model_validate_json(body)
         except ValidationError as e:

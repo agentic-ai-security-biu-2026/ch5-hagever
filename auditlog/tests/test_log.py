@@ -1,6 +1,7 @@
 """Acceptance tests of specs/01-LOG.md, section 10. Numbers in the test names follow the spec."""
 import http.server
 import json
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -154,6 +155,25 @@ def test_10_limits_and_strict_bodies(svc):
     assert read(svc, "/head").json()["seq"] == 0
 
 
+def test_10b_envelope_user_is_accepted_without_staff_id(svc):
+    """Layers pass the request envelope's user, which carries staff_id. LOG must not refuse it (a 4xx is dropped
+    by LogClient, so the entry would be lost); it stores only username and role."""
+    r = post(svc, "TWIN", ev(user={"username": "sec.levi", "role": "secretary", "staff_id": "S-2208"}))
+    assert r.status_code == 200
+    assert read(svc, "/events").json()["events"][0]["user"] == {"username": "sec.levi", "role": "secretary"}
+
+
+def test_10c_oversized_body_is_refused_before_it_is_read_whole(svc):
+    def chunks():
+        for _ in range(100):
+            yield b"x" * 1024
+    r = svc.post("/events", content=chunks(), headers={"Authorization": f"Bearer {TOKENS['TWIN']}"})
+    assert r.status_code == 413
+    r = svc.post("/events", content=b"{}", headers={"Authorization": f"Bearer {TOKENS['TWIN']}",
+                                                    "Content-Length": "999999"})
+    assert r.status_code == 413
+
+
 def test_11_filters(svc):
     post(svc, "TWIN", ev(request_id="req-a", session_id="s-a", verdict="allow"))
     post(svc, "TWIN", ev(request_id="req-b", session_id="s-b", verdict="block"))
@@ -241,6 +261,37 @@ def test_14b_logclient_drops_caller_bugs_and_prints_without_url(tmp_path, capsys
     spool = tmp_path / "spool.jsonl"
     LogClient(f"http://127.0.0.1:{stub.server_port}", "t", spool=spool).emit({"kind": "admin", "layer": "TWIN"})
     assert not spool.exists() and "HTTP 422" in capsys.readouterr().err
+    stub.shutdown()
+
+
+def test_14c_logclient_never_blocks_longer_than_its_timeout_under_concurrency(tmp_path):
+    """A LOG that accepts connections and never answers must not make concurrent callers queue behind each other."""
+    hang = socket.socket()
+    hang.bind(("127.0.0.1", 0))
+    hang.listen(50)
+    held = []
+    threading.Thread(target=lambda: [held.append(hang.accept()) for _ in range(50)], daemon=True).start()
+    spool = tmp_path / "spool.jsonl"
+    client = LogClient(f"http://127.0.0.1:{hang.getsockname()[1]}", "t", spool=spool, timeout=1.0)
+    durations = []
+
+    def worker(n):
+        start = time.monotonic()
+        client.emit({"kind": "admin", "layer": "TWIN", "n": n})
+        durations.append(time.monotonic() - start)
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert max(durations) < 1.5, durations
+    hang.close()
+
+    stub = _Stub()  # LOG comes back: every event arrives, once
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    LogClient(f"http://127.0.0.1:{stub.server_port}", "t", spool=spool).emit({"kind": "admin", "layer": "TWIN", "n": 9})
+    assert sorted(e["n"] for e in stub.received) == [0, 1, 2, 3, 9]
+    assert len({e["event_id"] for e in stub.received}) == 5
     stub.shutdown()
 
 

@@ -27,10 +27,10 @@ def sign(user: dict, sid: str, key: str, now: float | None = None) -> str:
 
 def verify(token: str, key: str, now: float | None = None) -> dict | None:
     """The payload, or None if the token is malformed, wrongly signed, of the wrong kind or expired."""
-    if not key or not isinstance(token, str) or token.count(".") != 1:
+    if not key or not isinstance(token, str) or not token.isascii() or token.count(".") != 1:
         return None
     body, mac = token.split(".")
-    if not hmac.compare_digest(mac, _mac(key, body)):
+    if not hmac.compare_digest(mac.encode(), _mac(key, body).encode()):
         return None
     try:
         data = json.loads(base64.urlsafe_b64decode(body.encode()))
