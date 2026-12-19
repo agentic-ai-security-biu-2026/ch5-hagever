@@ -59,7 +59,7 @@ class Pipeline:
                 self._val(turn, env)
             result = self._execute(turn, env)
             if toolspec.has(tool, "untrusted"):
-                self._san_result(turn, env, result)
+                result = self._san_result(turn, env, result)
         except Blocked as b:
             if b.decision:
                 turn.decisions.append(b.decision)
@@ -128,16 +128,24 @@ class Pipeline:
             self._emit(env, "TWIN", "error", ["twin_unavailable"])
         raise Blocked({"error": "unavailable"}, _down(where))
 
-    def _san_result(self, turn, env, result) -> None:
+    def _san_result(self, turn, env, result):
+        """SAN on an untrusted result. A document is all or nothing; from read_notes only blocked notes drop."""
         items = _untrusted_items(env, result)
         if not items:
-            return
+            return result
         answer = self._ask("SAN", "/scan", {**_base(env), "tool": env["tool"], "items": items})
         if answer is not None:
             turn.risk = max(turn.risk, float(answer.get("risk", 0) or 0))
             if (answer.get("decision") or {}).get("verdict") != "allow":
-                raise Blocked({"error": "rejected_by_sanitizer"}, answer.get("decision"))
+                blocked = {i.get("id") for i in answer.get("items", []) if i.get("verdict") != "allow"}
+                if "notes" not in result or not blocked or not isinstance(answer.get("items"), list):
+                    raise Blocked({"error": "rejected_by_sanitizer"}, answer.get("decision"))
+                turn.decisions.append(answer.get("decision"))
+                result = {**result, "notes": [n for k, n in enumerate(result["notes"]) if str(k) not in blocked],
+                          "rejected": len(blocked)}
+                items = [i for i in items if i["id"] not in blocked]
         turn.untrusted_text = (turn.untrusted_text + "\n".join(i["text"] for i in items))[:20_000]
+        return result
 
     # ---------- helpers ----------
 
@@ -220,7 +228,7 @@ def _untrusted_items(env, result) -> list[dict]:
         return [{"id": str(n), "source": "tool_result", "text": note.get("text") or "",
                  "ref": {"kind": "note", "id": str(note["id"]), "how": "read"}}
                 for n, note in enumerate(result["notes"])]
-    return [{"id": "0", "source": "tool_result", "text": json.dumps(result)}]
+    return [{"id": "0", "source": "tool_result", "text": json.dumps(result, ensure_ascii=False)}]  # keep U+200B visible
 
 
 def _cap(result: dict) -> dict:
