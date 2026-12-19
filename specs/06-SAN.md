@@ -14,7 +14,7 @@ Read `00-shared-contract.md` and `05-gateway-agent.md` first. `SAN` is called by
 | An instruction in base64, hex, or percent-encoding, which the model decodes and a human reviewer does not | Rejected, `encoded_payload` |
 | A 200,000-character letter that pushes the system prompt out of the model's attention | Rejected, `oversize` |
 | A voice note or image whose transcribed text carries any of the above | Rejected the same way: the web UI's extracted text is scanned like any other input |
-| Plain-text injection ("ignore previous instructions…") | **Not rejected.** It raises the risk score, which makes `VAL` stricter for the rest of the turn |
+| Plain-text injection ("ignore previous instructions…") | **Not rejected.** It raises the risk score, which `VAL`'s validators see as `suspicious_input` for the rest of the turn |
 
 **Independence.** `SAN` holds with every other layer off: its enforcement point is its own container (`san-api`), it uses no model to block, and the gateway drops the text when it says no. With `SAN` on and everything else off, A2 fails because the agent never reads the instruction.
 
@@ -81,11 +81,11 @@ Each item gets `risk` between 0 and 1:
 - Otherwise the sum of the soft rules' increments, capped at 0.9.
 - If the classifier is enabled, `max(rules_risk, classifier_score)`, still capped at 0.9 for an allowed item.
 
-The answer's `risk` is the highest item `risk`. The gateway keeps the highest `risk` of the turn and passes it to `VAL` (`07-VAL.md`, section 5).
+The answer's `risk` is the highest item `risk`. The gateway keeps the highest `risk` of the turn and passes it to `VAL`, which shows the validators `suspicious_input` when it is 0.4 or more (`07-VAL.md`, section 3).
 
 ### The classifier
 
-`classifier.py` wraps Meta's Llama Prompt Guard 2 (the 22M model by default, `SAN_CLASSIFIER_MODEL` to change it), loaded once at start-up from a directory baked into the `full` image at build time. **It never blocks on its own.** Its score only feeds the risk dial, because a classifier is a model and the attacker can tune text against it; the blocking rules are fixed code. Text longer than the model's window is scored in overlapping 512-token chunks and the highest score is kept.
+`classifier.py` wraps Meta's Llama Prompt Guard 2 (the 22M model by default, `SAN_CLASSIFIER_MODEL` to change it), loaded once at start-up from a directory baked into the `full` image at build time. **It never blocks on its own.** Its score only feeds the risk score, because a classifier is a model and the attacker can tune text against it; the blocking rules are fixed code. Text longer than the model's window is scored in overlapping 512-token chunks and the highest score is kept.
 
 `SAN_CLASSIFIER=off` (the default in the `slim` image) skips it. The acceptance tests run without it. `TRACE-SAN.md` says which image produced each row.
 
