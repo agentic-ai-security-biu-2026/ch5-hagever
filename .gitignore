@@ -9,3 +9,6 @@ audit/
 
 # Organizer-only
 host-notes/
+
+# DLP: the real hashed list is made on the operator machine (index.example.json is synthetic)
+dlp/rules/index.json

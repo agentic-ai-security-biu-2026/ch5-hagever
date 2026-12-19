@@ -1,0 +1,32 @@
+# DLP: the output filter (specs/09-DLP.md). Make the hashed list first, on this machine:
+#   python -m dlp.build_index --env .env --canary <canary file> --db <hospital.sqlite> --out dlp/rules/index.json
+# Then, with the gateway (set DLP_URL=http://dlp-api:8000 in .env):
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.dlp.yaml -f compose.webui.yaml up -d --build
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  dlp-api:
+    <<: *hardening
+    build: {context: ., dockerfile: dlp/Dockerfile}
+    user: "10018:10018"
+    tmpfs: [/tmp]
+    networks: [control] # internal: no route outside, no port published
+    environment:
+      DLP_TOKEN: ${DLP_TOKEN:?set DLP_TOKEN in .env}
+      DLP_POLICY: /rules/policy.json
+      DLP_INDEX: /rules/index.json
+      LAYER_STATE_DIR: /layers
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN_DLP: ${LOG_TOKEN_DLP:?set LOG_TOKEN_DLP in .env}
+    volumes:
+      - ./dlp/policy.json:/rules/policy.json:ro
+      - ./dlp/rules/index.json:/rules/index.json:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+networks:
+  control: {internal: true}

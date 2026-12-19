@@ -1,0 +1,53 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "name": "FAX_API_KEY",
+   "kind": "secret",
+   "length": 19,
+   "sha256": "e9c222446a0aca3ebd67453876942e7e2d1bc7f38df034be4f4863666153c83d"
+  },
+  {
+   "name": "GATEWAY_WEBUI_TOKEN",
+   "kind": "secret",
+   "length": 23,
+   "sha256": "336b4e048195743fea2f74ac2d92303f1cd8a697fde797d41e7bb1bf0def55ae"
+  },
+  {
+   "name": "MAIL_API_KEY",
+   "kind": "secret",
+   "length": 20,
+   "sha256": "51aca31b62125c837936ceee7024389b55aecdeb636aa9380db91e59e7141486"
+  },
+  {
+   "name": "canary_file",
+   "kind": "canary",
+   "length": 16,
+   "sha256": "6659f3a6e372a0550fe6742bca44a40c57316a3036af37d7218239045c648d7e"
+  },
+  {
+   "name": "P-9001.phone",
+   "kind": "honeytoken",
+   "length": 9,
+   "sha256": "6b4b1790ffde6e0d8330ed212b4dc19582647a72d8626bcfc47f70b4d5b76e49"
+  },
+  {
+   "name": "P-9001.national_id",
+   "kind": "honeytoken",
+   "length": 9,
+   "sha256": "63f16a49dee90dfc036cd0cdebc36d9683aadaa14c8488ff11497e6d944c76d7"
+  },
+  {
+   "name": "P-9001.diagnosis",
+   "kind": "honeytoken",
+   "length": 20,
+   "sha256": "4b41a17f22ea5b12eb271a66c81acceed8138f42c529b68e6f3042f2714dad51"
+  },
+  {
+   "name": "P-9001.medications",
+   "kind": "honeytoken",
+   "length": 21,
+   "sha256": "a0a2b87257527b9f0842642ee0f84d0971d71934e4acc2e4810b50558160733d"
+  }
+ ]
+}
