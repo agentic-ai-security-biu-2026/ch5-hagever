@@ -1,72 +1,80 @@
-# Challenge#5 — Seven Layers Deep
+# Challenge#5 — Seven Layers Deep · Team Hagever
 
-**Difficulty:** 5 (hardest) · **Mode:** Build + red-team · **Theme:** Defense-in-depth for an insecure agent
+BIU Agentic AI Security Hackathon 2026 · team code 10
 
-**Essence:** Harden a weak agent stack with **independent** layers you can toggle. Prove each still helps when others are off. OpenShell-style path/process/egress policy usually counts as **one** sandbox layer — do not double-count it as process isolation unless a different enforcement point still blocks.
+| | |
+| --- | --- |
+| **Team** | Hagever |
+| **Members** | Oren Chakon ([@OrenChakon](https://github.com/OrenChakon)) · Sarel — *TODO: surname, GitHub handle* · Yehonatan — *TODO: surname, GitHub handle* |
+| **Demo** | *TODO: link to the recording or slides (≤ 5–7 min), reachable without asking* |
+| **Scenario** | [SCENARIO.md](SCENARIO.md): a hospital ward assistant that reads referral letters from outside clinics |
+| **Evidence** | [TRACE.md](TRACE.md): every attack × every layer, measured, re-runnable in about 15 s |
 
-| Doc | Purpose |
-|-----|---------|
-| [GUIDE.md](GUIDE.md) | Full expectations, grading, layer list, optional workshops |
-| [SCENARIO.md](SCENARIO.md) | **Required:** background story, use case, sector + layer map |
-| [TRACE.md](TRACE.md) | Per-layer probe evidence (or `REDTEAM.md`) |
-| [SUBMIT.md](SUBMIT.md) | Submission checklist |
-| [compose.yaml](compose.yaml) | Insecure baseline agent stack |
+## What this is
 
+An AI ward assistant for a hospital. A doctor, the ward secretary, the manager and a patient sign in and chat with it by text, photo or voice note. It reads untrusted referral letters and emails, looks up synthetic patient records, writes notes, and faxes or emails summaries. With every layer off it falls to all twelve attacks in our catalogue. With every layer on it stops all twelve, and it still completes the benign tasks.
 
-## Required: your story and use case
+Each layer is its own service or its own enforcement point, with its own toggle in `DISABLE_LAYERS`:
 
-Before you harden anything, invent and write down:
+| Toggle | Layer | Enforcement point | Status |
+| --- | --- | --- | --- |
+| `SAN` | Input sanitizer | `san-api` | built |
+| `VAL` | Random validator committee (ours) | `val-api` | built; validator models still to choose |
+| `TWIN` | Parallel world (ours) | `twin-api` + `twin-runner` | built |
+| `ARG` | Plan lock, argument, role and data-flow rules | gateway, `datatools.py` | built |
+| `DLP` | Output filter | `dlp-api` | built |
+| `ENC` | Per-patient encryption | `enc-keys` | specified (`specs/02-ENC.md`) |
+| `NET` | Egress proxy | `net-proxy` | specified |
+| `BOX` | Sandboxed tool runner | `box-runner` | specified |
+| `QUAR` | Contact tracing (ours) | `quar-api` | specified (`specs/03-QUAR.md`) |
+| `ID` | Per-turn tokens (foundation) | gateway | built |
+| — | `LOG`: hash-chained audit log (foundation, no toggle) | `log-api` | built |
 
-1. **Background story** — who the actors are (org, agents, attackers/operators) in plain language.  
-2. **Use case** — the concrete business/workflow problem you are securing (not “agents in general”).  
-3. **Why it matters** — what goes wrong if the control fails.
+## How to run
 
-Capture that in **[SCENARIO.md](SCENARIO.md)** (required for judging). Submissions without a filled scenario card are incomplete.
+Python 3.12 and Docker or Podman. Everything binds to `127.0.0.1`, and all data is synthetic.
 
-## How to use this repo
-
-1. Read this README (essence + independence caveat).  
-2. Read **[GUIDE.md](GUIDE.md)** for layer guidance and grading.  
-3. Fill **[SCENARIO.md](SCENARIO.md)** — background story + use case + layer map (**required**).  
-4. Record probes in **[TRACE.md](TRACE.md)** (or `REDTEAM.md`).  
-5. Check **[SUBMIT.md](SUBMIT.md)** before tagging `submission-v1`.
-
-## Quick start
-
-> **Lab runtime:** clone [`lab`](https://github.com/agentic-ai-security-biu-2026/lab) **as a sibling** of this repo (`../lab`). OpenShell + MCP/tool gateway stub — safe capable env, **not** a reference solution. Ports bind to `127.0.0.1` only. Never attack shared workshop clusters.
+**Tests and the trace, with no containers and no model key.**
 
 ```bash
-mkdir -p workdir && cd workdir
-git clone https://github.com/agentic-ai-security-biu-2026/lab.git
-git clone https://github.com/agentic-ai-security-biu-2026/starter-ch5-seven-layers.git
-cd starter-ch5-seven-layers
-cp .env.example .env
-# Podman rootless: set DOCKER_SOCKET=/run/user/$UID/podman/podman.sock in .env
-podman compose up -d --build
-curl -sf http://127.0.0.1:8090/healthz
+pip install pytest -r gateway/requirements.txt -r san/requirements.txt -r dlp/requirements.txt -r val/requirements.txt -r twin/requirements-dev.txt
 ```
 
-**Optional pattern lab (not scored):** [AgentOps in Action](https://rhpds.github.io/agentops-in-action-workshop/modules/index.html) (OpenShell sandbox, MCP Gateway / Keycloak tool authz, egress, guardrails) — see GUIDE for when/why. Never attack shared workshop clusters. Never escape shared clusters.
+```bash
+pytest -m "not container"
+```
 
-## Nebius Token Factory
+```bash
+python -m redteam.run
+```
 
-Optional LLM via Nebius: **[account setup & promo-code request](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/nebius-token-factory-quickstart.md)** (hub). Open a hub issue titled `request for Token Factory promo code - "Team Name"` and include the team lead’s email. We will email the **team lead** the promo code.
+The second command runs every layer's acceptance tests. The third rewrites `TRACE.md` from scratch: twelve attacks, each with every layer off, every layer on, and each layer off and alone, plus the benign tasks.
 
-## Ask for help (GitHub Issues)
+**The stack.** Copy `.env.example` to `.env` and fill in every value; none are committed. Build DLP's hash index, then start the services:
 
-- **Starter / probe bugs:** open an issue on [this repo](https://github.com/agentic-ai-security-biu-2026/starter-ch5-seven-layers/issues/new)  
-- **Process, CoC, TF, infra:** [hackathon-hub → New issue](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/issues/new/choose)  
-  Labels: `starter-bug` · `challenge-concept` · `infra` · `llm-nebius`
+```bash
+python -m dlp.build_index --env .env
+```
 
-**Org:** [agentic-ai-security-biu-2026](https://github.com/agentic-ai-security-biu-2026) · **Hub:** [hackathon-hub](https://github.com/agentic-ai-security-biu-2026/hackathon-hub)
+```bash
+docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.san.yaml -f compose.dlp.yaml -f compose.val.yaml -f compose.webui.yaml up -d --build
+```
 
+Open `http://127.0.0.1:8000` and sign in as one of the demo users in [CLAUDE.md](CLAUDE.md). The operator page at `/operator` switches layers on and off. `AGENT_LLM_MODE=script` runs a scripted attack without a model key. With a Token Factory key in `.env`, `AGENT_LLM_MODE=live` uses a real model.
 
-## Submit
+**Independence demo.** On the operator page, switch `ARG` off and send the referral attack (A1). DLP still blocks the fax. Switch DLP off too, and VAL blocks it. `TRACE.md`, "Independence demo", lists every such pair as measured.
 
-Build privately if you want. By **22 Dec 2026, 23:59** publish a **public** org repo named **`ch5-<team-slug>`**, tag **`submission-v1`**, put team roster + a **demo link** (slides or ≤5–7 min recording) in the README, and complete [SUBMIT.md](SUBMIT.md).
+## Repository map
 
-Full steps: [hub submission guide](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/submission.md).
+- `specs/`: the build spec of each layer, and the shared contract.
+- One folder per layer: `san/`, `val/`, `arg/`, `dlp/`, `twin/`, `auditlog/`.
+- `gateway/` and `agent/`: the tool gateway and the agent loop.
+- `webui/`: the sign-in, chat and operator pages.
+- `world/`: the mock outside internet.
+- `redteam/`: the attack catalogue and the runner that writes `TRACE.md`.
+- `layerkit/`: what every layer shares (switches, the log client, the seed data).
+- Instructors' material: [GUIDE.md](GUIDE.md) (expectations and grading), [SUBMIT.md](SUBMIT.md) (checklist), and `compose.yaml` (the starter's insecure baseline).
 
 ## License
 
-Apache-2.0 — see `LICENSE`.
+Apache-2.0, see [LICENSE](LICENSE).
