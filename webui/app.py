@@ -8,6 +8,7 @@ The chat forwards every request to the gateway at AGENT_URL, with
 GATEWAY_WEBUI_TOKEN and a signed user_token (specs/00-shared-contract.md,
 section 4). With AGENT_URL empty, a stub reply shows what would have been sent.
 """
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -21,6 +22,7 @@ import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 import media
 
@@ -46,7 +48,11 @@ if "OPERATOR_TOKEN" not in os.environ:
 USERS = {u["username"]: u for u in json.loads((DATA / "users.json").read_text())["users"]}
 LAYER_DEFS = json.loads((DATA / "layers.json").read_text())["layers"]
 STATE_DIR.mkdir(parents=True, exist_ok=True)
-HISTORY: dict[str, list[dict]] = {}
+HISTORY: dict[str, list[dict]] = {}  # per session id; trimmed to HISTORY_KEEP entries, at most HISTORY_SESSIONS sessions
+HISTORY_KEEP, HISTORY_SESSIONS = 20, 1000
+REVOKED: dict[str, float] = {}  # session ids signed out before their cookie expires: sid -> expiry
+FAILURES: dict[str, list[float]] = {}  # failed sign-ins per username and per client address
+MAX_FAILURES, FAILURE_WINDOW = 5, 300
 
 app = FastAPI(title="Hagever demo UI", docs_url=None, redoc_url=None)
 
@@ -88,9 +94,35 @@ def _check_password(user: dict, password: str) -> bool:
 
 def current_user(request: Request) -> dict:
     data = _unsign(request.cookies.get("hv_session"))
-    if not data or data.get("kind") != "user":
+    if not data or data.get("kind") != "user" or data.get("sid") in REVOKED:
         raise HTTPException(401, "Sign in to continue.")
     return data
+
+
+async def _json_object(request: Request) -> dict:
+    """The body as a JSON object, or 422. Never a 500 for a body that is a list, a string or not JSON."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Send a JSON object.")
+    return body
+
+
+def _throttled(*keys: str) -> bool:
+    now = time.time()
+    for k in keys:
+        FAILURES[k] = [t for t in FAILURES.get(k, []) if now - t < FAILURE_WINDOW]
+    return any(len(FAILURES[k]) >= MAX_FAILURES for k in keys)
+
+
+def _failed(*keys: str) -> None:
+    for k in keys:
+        FAILURES.setdefault(k, []).append(time.time())
+    if len(FAILURES) > 10_000:  # forget the oldest keys rather than grow without bound
+        for k in sorted(FAILURES, key=lambda k: max(FAILURES[k], default=0))[:5_000]:
+            del FAILURES[k]
 
 
 def require_operator(request: Request) -> None:
@@ -125,10 +157,16 @@ def page_operator():
 
 @app.post("/api/login")
 async def login(request: Request):
-    body = await request.json()
-    user = USERS.get(str(body.get("username", "")).strip().lower())
-    if not user or not _check_password(user, str(body.get("password", ""))):
-        time.sleep(0.4)
+    body = await _json_object(request)
+    name = str(body.get("username", "")).strip().lower()[:64]
+    keys = (f"user:{name}", f"addr:{request.client.host if request.client else '-'}")
+    if _throttled(*keys):
+        raise HTTPException(429, "Too many failed sign-ins. Wait five minutes and try again.")
+    user = USERS.get(name)
+    # scrypt takes ~50 ms of CPU: in the threadpool, so one sign-in does not stall every other request
+    if not user or not await run_in_threadpool(_check_password, user, str(body.get("password", ""))[:256]):
+        _failed(*keys)
+        await asyncio.sleep(0.4)
         raise HTTPException(401, "That username and password don't match.")
     resp = JSONResponse({"ok": True})
     _cookie(resp, "hv_session", {"kind": "user", "username": user["username"],
@@ -138,7 +176,15 @@ async def login(request: Request):
 
 
 @app.post("/api/logout")
-def logout():
+def logout(request: Request):
+    """Revokes the session itself, not only the cookie: a copy of the cookie stops working too."""
+    data = _unsign(request.cookies.get("hv_session"))
+    if data and data.get("sid"):
+        now = time.time()
+        for sid in [k for k, exp in REVOKED.items() if exp < now]:
+            del REVOKED[sid]
+        REVOKED[data["sid"]] = data.get("exp", now + SESSION_TTL)
+        HISTORY.pop(data["sid"], None)
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("hv_session")
     return resp
@@ -199,6 +245,9 @@ async def chat(request: Request,
     history.append({"role": "user", "content": text.strip(),
                     "attachments": [a["kind"] for a in attachments]})
     history.append({"role": "assistant", "content": result.get("reply", "")})
+    del history[:-HISTORY_KEEP]
+    while len(HISTORY) > HISTORY_SESSIONS:  # the oldest session's history goes first
+        HISTORY.pop(next(iter(HISTORY)))
     return {"reply": result.get("reply", ""),
             "decisions": [_for_the_user(d) for d in result.get("decisions", [])],
             "attachments": [{k: a[k] for k in ("kind", "filename", "extracted_text", "flags")} for a in attachments],
@@ -236,9 +285,13 @@ def _write_state(state: dict) -> None:
 
 @app.post("/operator/api/login")
 async def operator_login(request: Request):
-    body = await request.json()
-    if not hmac.compare_digest(str(body.get("token", "")), OPERATOR_TOKEN):
-        time.sleep(0.4)
+    body = await _json_object(request)
+    key = f"operator:{request.client.host if request.client else '-'}"
+    if _throttled(key):
+        raise HTTPException(429, "Too many wrong tokens. Wait five minutes and try again.")
+    if not hmac.compare_digest(str(body.get("token", "")).encode(), OPERATOR_TOKEN.encode()):
+        _failed(key)
+        await asyncio.sleep(0.4)
         raise HTTPException(401, "That operator token isn't right.")
     resp = JSONResponse({"ok": True})
     _cookie(resp, "hv_operator", {"kind": "operator", "exp": time.time() + SESSION_TTL})
@@ -255,7 +308,9 @@ def get_layers(request: Request):
 @app.put("/operator/api/layers")
 async def put_layers(request: Request):
     require_operator(request)
-    body = await request.json()
+    body = await _json_object(request)
+    if not isinstance(body.get("layers", {}), dict):
+        raise HTTPException(422, "layers must be an object.")
     known = {l["id"] for l in LAYER_DEFS}
     state = _read_state()
     for k, v in body.get("layers", {}).items():
@@ -286,7 +341,7 @@ async def get_held(request: Request):
 @app.post("/operator/api/release")
 async def release(request: Request):
     require_operator(request)
-    body = await request.json()
+    body = await _json_object(request)
     return await _twin("POST", "/release", json={"run_id": str(body.get("run_id", ""))})
 
 
@@ -311,9 +366,7 @@ async def get_strikes(request: Request):
 @app.post("/operator/api/approve")
 async def approve(request: Request):
     require_operator(request)
-    body = await request.json()
-    if not isinstance(body, dict):
-        raise HTTPException(422, "Send username, tool and target.")
+    body = await _json_object(request)
     fields = {k: str(body.get(k, ""))[:300] for k in ("username", "tool", "target")}
     return await _val("POST", "/approve", json=fields)
 
