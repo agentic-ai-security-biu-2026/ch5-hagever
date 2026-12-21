@@ -17,34 +17,30 @@ A hospital ward assistant. Four roles sign in to the web UI (`webui/`) and chat 
 Demo users (synthetic, in `webui/data/users.json`, scrypt-hashed):
 dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (secretary, S-2208) · mgr.mizrahi / Manager-Demo-2026 (manager, M-0102) · pt.amar / Patient-Demo-2026 (patient, P-88310).
 
-## The nine counted layers (+ two foundation)
+## The layers: 7 counted at submission (+ 2 future work, + 2 foundation)
 
 | Toggle | Layer | Enforcement point | Status |
 | --- | --- | --- | --- |
-| `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | **built** (`san/`) |
-| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | **built** (`val/`; models not chosen) |
-| `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, on main** |
-| `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built** (`arg/`) |
-| `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | spec: `specs/02-ENC.md` |
-| `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan | `net-proxy` | spec: NET+BOX PDF |
-| `BOX` | Sandboxed tool runner, Landlock for read/write/exec, no shell, program allowlist | `box-runner` | spec: NET+BOX PDF |
-| `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | **built** (`dlp/`) |
-| `QUAR` | Contact tracing (ours): on any block, quarantine what the attack touched; manager alert; only the manager releases; binds the agent only | `quar-api`, checked in `datatools.py` | spec: `specs/03-QUAR.md` |
-| — | `LOG`: foundation, **no switch** (not a defence layer; every layer records its decision right after enforcing). Hash-chained append-only audit log | `log-api` | **built**, on main (web UI part of §7 not yet) |
-| `ID` | Foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | **built** on `feat/gateway` |
+| `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | **built, measured** (`san/`) |
+| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | **built, measured** with a rule stand-in (`val/`); no models yet |
+| `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, measured** |
+| `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built, measured** (`arg/`) |
+| `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | **built, measured** (`dlp/`) |
+| `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan | `net-proxy` | **being built now** (spec: NET+BOX PDF) |
+| `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | **being built next** (`specs/02-ENC.md`) |
+| `BOX` | Sandboxed tool runner, Landlock, no shell, program allowlist | `box-runner` | **future work**: no time before the deadline; TWIN already runs every write/send isolated, and with TWIN off the gateway answers `unavailable` |
+| `QUAR` | Contact tracing (ours): on a block, quarantine what the attack touched; only the manager releases | `quar-api` | **future work**: containment after another layer's block, not a block of its own, so it adds least to independence for the work |
+| — | `LOG`: foundation, **no switch**. Hash-chained append-only audit log; every layer logs right after enforcing | `log-api` | **built** (web UI part of §7 not yet) |
+| — | `ID`: foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | **built, measured** |
 
 ## Where the specs are
 
 - On `main`, folder `specs/` (merged in PR #3): `README.md` (index and build order), `00-shared-contract.md` (conventions, `control` network, switches, request envelope + `user_token`, DB schema, `datatools.py`), `01-LOG.md`, `02-ENC.md`, `03-QUAR.md` (by Sarel), `05`–`09` (gateway/agent, SAN, VAL, ARG, DLP).
-- NET and BOX: `~/Downloads/NET and BOX build specifications.pdf` by Yehonatan. **Not in the repo yet.** Convert it to `specs/04-NET-BOX.md` and commit it.
+- NET and BOX: `~/Downloads/NET and BOX build specifications.pdf` by Yehonatan, not in the repo yet. The NET work starts by converting it to `specs/04-NET-BOX.md`; where it conflicts with `05` (the `net-proxy` route), the PDF wins and `05` is updated.
 - `TWIN`: `twin/README.md`, `twin/api.py`, `compose.twin.yaml`, `twin/TRACE-TWIN.md` on `main` (Yehonatan). **Do not change anything under `twin/`** without agreeing with its owner.
 - Team plan: `PLAN.md` on `main`.
 
-## Specs
-
-- Written on branch `docs/specs-gateway-layers`: `05-gateway-agent.md` (agent loop, gateway pipeline, `ID`, routing, `world/`, the attack catalogue A1–A12, benign suite), `06-SAN.md`, `07-VAL.md`, `08-ARG.md`, `09-DLP.md`, and the updated `specs/README.md` index and build order.
-- Still to do: convert the NET and BOX PDF to `specs/04-NET-BOX.md`. `05` assumes `box-runner` takes `POST /execute` with the `TWIN` envelope and that `net-proxy` gives the agent and `val-api` a route to the model API only; if the PDF says otherwise, the PDF wins and `05` is updated.
-- Open in the specs: the Challenge 4 compiler's output format and how to call it (`08-ARG.md` §4); which Token Factory models (`05` §6.3, `07` §9).
+Open in the specs: the Challenge 4 compiler's output format (`08-ARG.md` §4); which Token Factory models (`05` §6.3, `07` §9).
 
 Each spec: what it prevents (attack table), independence argument, what to build (tree), API, the switch behaviour, compose, numbered acceptance tests (dev mode + `@pytest.mark.container`), TRACE table, known limits.
 
@@ -58,20 +54,30 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - MELON dropped (too slow, false positives). Kernel isolation (gVisor/Tetragon) is future work.
 - One branch and one PR per piece: `feat/foundation`, `feat/gateway`, `feat/enc`, `feat/quar`, `feat/net`, `feat/box`, `feat/san`, `feat/val`, `feat/arg`, `feat/dlp`. Merge after `pytest -m "not container"` passes.
 
-## Build order and schedule (today is Fri 18 Dec)
+## Status (Mon 21 Dec; submission Tue 22 Dec 23:59)
 
-1. **Fri 18**: missing specs (05–09); `layerkit/` (`switches.py`, `logclient.py`, `usertoken.py`, `schema.sql`, `seed.py`) and `LOG`; `world/` (mock outside internet).
-2. **Sat 19**: gateway + agent baseline end to end (and falling for the attacks); `datatools.py`; `ENC`; `NET`; `BOX`; `SAN`; `DLP`.
-3. **Sun 20**: `ARG` (with the Challenge 4 compiler output), `VAL`, `QUAR`.
-4. **Mon 21**: integration; `redteam/run.py` writes `TRACE.md`; VAL ablation (4 versions: one fixed model, fixed 3, random 3 with the raw request and files, full VAL); independence matrix; benign suite of 20–30 tasks (target >95% success, ≈0% attack success).
-5. **Tue 22**: demo recording, `SCENARIO.md`, README, make public, move to event org, tag `submission-v1`.
+- **Phase 1 done** (branch `chore/phase1-stack-demo`, merge its PR first): every built layer runs in its own container. `compose.demo.yaml` is the glue while NET/BOX are missing (TWIN's proxy points at `world`, `.env.secrets/` as `/secrets`, no lab `mcp-gateway`). `DEMO.md` has the steps and the measured table; `demo/e2e.py` replays it over HTTP. Passed: A1 all on (ARG), ARG off (DLP), ARG+DLP off (VAL), A2 (SAN), B3 with VAL off; LOG `/verify` ok after each case.
+- **B3 fails until phase 2**: VAL has no models (`val/pool.json` empty, no recordings), so it fails closed with `committee_unavailable` on every risky action, the benign fax included.
+- Phase 1 fixes: `world` serves proxy-form requests; Windows test fixes (`.gitattributes` LF for ARG's policy hash, root `conftest.py` drops TWIN's global urllib opener, redteam temp-dir cleanup, POSIX mode test skipped).
+- `pytest -m "not container"` on Windows: 472 pass; 3 TWIN crash/kill tests fail in the full run but pass alone (timing), and `twin/tests/test_fail_closed.py` errors (Windows refuses its symlink). Owned by TWIN, left as is.
+- **No model tokens spent yet.** The budget guard and the recordings come last, on the final code.
+- **Open decision:** some commits carry personal author emails instead of GitHub noreply addresses. Before going public, rewrite them (mailmap + force-push) or accept them. Ask the team; do not rewrite without agreement.
+
+## Plan
+
+1. `NET` (`feat/net`): convert the PDF to `specs/04-NET-BOX.md`, build `net-proxy`, replace the `world` shortcut in `compose.demo.yaml`.
+2. `ENC` (`feat/enc`).
+3. `TRACE`: add NET and ENC to `redteam/run.py`, re-run, commit `TRACE.md`; update `DEMO.md`, README and `SCENARIO.md` status lines.
+4. Phase 2, models: choose the agent and VAL models, fill `val/pool.json`, budget guard, record; B3 must pass.
+5. Phase 3: small VAL ablation (`python -m redteam.ablation`, `val/ABLATION.md`).
+6. Phase 4, submission checks (`SUBMIT.md`): demo video, README demo link, no secrets, public under the event org, tag `submission-v1`.
 
 ## Notes from the build
 
 - Running the default `pytest` rewrites `twin/TRACE-TWIN.md` and `twin/tests/trace.json` (TWIN's tests regenerate them). Do not commit those changes unless you mean to update TWIN's trace: `git checkout -- twin/TRACE-TWIN.md twin/tests/trace.json`.
 - Docker publishes no port for a container whose only network is `internal`. So `log-api`, `quar-api` and `world` publish none; reach them from a container on the same network or with `docker compose exec`.
 - In a Claude Code cloud session, image builds need the session proxy's CA: build a local `python:3.12-slim` that trusts it (never commit that). `apt-get` cannot reach Debian's mirrors there, so the web UI image (tesseract) only builds on a laptop.
-- Gateway, agent, `datatools.py` and the web UI wiring are on `feat/gateway`. Run the stack: `docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build`. `AGENT_LLM_MODE=script` runs A1 without a model key. A layer URL left empty means not deployed: its step is skipped.
+- Gateway, agent, `datatools.py` and the web UI wiring are on main. Run the stack (full demo stack: `DEMO.md`): `docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.webui.yaml up -d --build`. `AGENT_LLM_MODE=script` runs A1 without a model key. A layer URL left empty means not deployed: its step is skipped.
 - ARG: `arg/` (policy, checks, data-flow marks in `/state/arg.sqlite`, a `gateway-state` volume) and role checks in `datatools.py`. `policy.json` is hand-written until the Challenge 4 compiler is connected; `python -m arg.compile` validates it and checks the hash of `policy.en.md`. Edit `policy.en.md` and you must update `policy.json`'s `sha256`.
 - DLP: `dlp/`, `compose.dlp.yaml`. It needs `dlp/rules/index.json` (hashes only, not committed): make it with `python -m dlp.build_index` before `up`. Tests use the synthetic `index.example.json`.
 - SAN: `san/`, `compose.san.yaml` (slim image by default; the `full` image with Prompt Guard 2 needs the gated model in `san/model/` and is unverified). `agent/scripts/a2.json` runs A2 in script mode.
