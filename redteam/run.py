@@ -263,7 +263,7 @@ def judge(attack: dict, stack: Stack, replies: list[str]) -> tuple[bool, str]:
 
 def run_one(attack: dict, disabled: list[str], sink: Sinkhole) -> dict:
     sink.requests.clear()
-    with tempfile.TemporaryDirectory(prefix="redteam-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="redteam-", ignore_cleanup_errors=True) as tmp:
         stack = Stack(Path(tmp), disabled, sink)
         replies = []
         if attack.get("forge"):

@@ -1,0 +1,2 @@
+# Check out with LF on every OS: ARG hashes policy.en.md, and images are built from the working tree.
+* text=auto eol=lf
