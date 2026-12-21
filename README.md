@@ -77,6 +77,7 @@ The measured ones are in `TRACE.md`, "Residual risk". In short:
 - DLP and SAN match patterns: a model that paraphrases a record can get past them (ARG, VAL and TWIN judge where data goes instead).
 - VAL's validators are rule stand-ins in `TRACE.md`; with no models configured, the live stack denies every risky action (so B3 fails there until phase 2).
 - Everything is measured with a scripted agent, not a model: a real model may chain an attack differently.
+- On Windows only, `twin/tests/test_fail_closed.py` has 2 errors (pytest stores a test id longer than Windows allows in an environment variable), and its junction tests can fail with `WinError 6` in a shell whose stdin a child process cannot inherit. Both predate the NET and ENC work (`main` behaves the same), and the file passes on Linux.
 
 ## Repository map
 
