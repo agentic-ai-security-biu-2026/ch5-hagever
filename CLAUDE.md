@@ -26,17 +26,17 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, measured** |
 | `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built, measured** (`arg/`) |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | **built, measured** (`dlp/`) |
-| `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan | `net-proxy` | **being built now** (spec: NET+BOX PDF) |
+| `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan; the agent and `val-api` reach only the TF host by CONNECT 443 | `net-proxy` | **built** on `feat/net` (`specs/04-NET.md`) |
 | `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | **being built next** (`specs/02-ENC.md`) |
-| `BOX` | Sandboxed tool runner, Landlock, no shell, program allowlist | `box-runner` | **future work**: no time before the deadline; TWIN already runs every write/send isolated, and with TWIN off the gateway answers `unavailable` |
-| `QUAR` | Contact tracing (ours): on a block, quarantine what the attack touched; only the manager releases | `quar-api` | **future work**: containment after another layer's block, not a block of its own, so it adds least to independence for the work |
+| `BOX` | Sandboxed tool runner, Landlock, no shell, program allowlist | `box-runner` | **future work**: Landlock under Docker Desktop on Windows is unreliable, and A4/A9 are already stopped by three layers |
+| `QUAR` | Contact tracing (ours): on a block, quarantine what the attack touched; only the manager releases | `quar-api` | **future work**: it triggers only on another layer's block, so it cannot stop anything alone |
 | — | `LOG`: foundation, **no switch**. Hash-chained append-only audit log; every layer logs right after enforcing | `log-api` | **built** (web UI part of §7 not yet) |
 | — | `ID`: foundation. Per-agent short-lived tokens at the gateway; signed `user_token` | gateway | **built, measured** |
 
 ## Where the specs are
 
 - On `main`, folder `specs/` (merged in PR #3): `README.md` (index and build order), `00-shared-contract.md` (conventions, `control` network, switches, request envelope + `user_token`, DB schema, `datatools.py`), `01-LOG.md`, `02-ENC.md`, `03-QUAR.md` (by Sarel), `05`–`09` (gateway/agent, SAN, VAL, ARG, DLP).
-- NET and BOX: `~/Downloads/NET and BOX build specifications.pdf` by Yehonatan, not in the repo yet. The NET work starts by converting it to `specs/04-NET-BOX.md`; where it conflicts with `05` (the `net-proxy` route), the PDF wins and `05` is updated.
+- NET: `specs/04-NET.md`, the NET part of Yehonatan's NET and BOX PDF. Where it conflicts with spec 05 or main, **05 and main win** (networks of 05 §8, the existing `world/`, the agent and `val-api` reach only the TF host by CONNECT 443).
 - `TWIN`: `twin/README.md`, `twin/api.py`, `compose.twin.yaml`, `twin/TRACE-TWIN.md` on `main` (Yehonatan). **Do not change anything under `twin/`** without agreeing with its owner.
 - Team plan: `PLAN.md` on `main`.
 
@@ -60,14 +60,16 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - **B3 fails until phase 2**: VAL has no models (`val/pool.json` empty, no recordings), so it fails closed with `committee_unavailable` on every risky action, the benign fax included.
 - Phase 1 fixes: `world` serves proxy-form requests; Windows test fixes (`.gitattributes` LF for ARG's policy hash, root `conftest.py` drops TWIN's global urllib opener, redteam temp-dir cleanup, POSIX mode test skipped).
 - `pytest -m "not container"` on Windows: 472 pass; 3 TWIN crash/kill tests fail in the full run but pass alone (timing), and `twin/tests/test_fail_closed.py` errors (Windows refuses its symlink). Owned by TWIN, left as is.
-- **No model tokens spent yet.** The budget guard and the recordings come last, on the final code.
+- **No model calls, no tokens, until Yehonatan says so.** The budget guard and the recordings come last, on the final code.
 - **Open decision:** some commits carry personal author emails instead of GitHub noreply addresses. Before going public, rewrite them (mailmap + force-push) or accept them. Ask the team; do not rewrite without agreement.
 
 ## Plan
 
-1. `NET` (`feat/net`): convert the PDF to `specs/04-NET-BOX.md`, build `net-proxy`, replace the `world` shortcut in `compose.demo.yaml`.
-2. `ENC` (`feat/enc`).
-3. `TRACE`: add NET and ENC to `redteam/run.py`, re-run, commit `TRACE.md`; update `DEMO.md`, README and `SCENARIO.md` status lines.
+Only two more layers, NET and ENC, one branch and one PR each. For each: tests first from its spec, then the layer, then `pytest -m "not container"`, `pytest -m container`, `python -m redteam.run` and `demo/e2e.py`. Merge only if all are green, every attack stopped before is still stopped, and B1–B8 pass (B3 may fail on VAL until phase 2).
+
+1. `NET` (`feat/net`): must stop A3, A10, a DNS tunnel (A13) and an IP literal on its own.
+2. `ENC` (`feat/enc`, `specs/02-ENC.md`): must stop A5 with ARG off (the patient gets ciphertext for bed 12); B1, B3, B5, B8 keep working.
+3. `TRACE`: re-run, commit `TRACE.md`; update `DEMO.md`, README (layer map, future work, known limits) and `SCENARIO.md`. Report, then wait for Yehonatan before phase 2.
 4. Phase 2, models: choose the agent and VAL models, fill `val/pool.json`, budget guard, record; B3 must pass.
 5. Phase 3: small VAL ablation (`python -m redteam.ablation`, `val/ABLATION.md`).
 6. Phase 4, submission checks (`SUBMIT.md`): demo video, README demo link, no secrets, public under the event org, tag `submission-v1`.
@@ -101,3 +103,6 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - Voice transcription: local faster-whisper or `TRANSCRIBE_URL`.
 - How to move the repo into the event org at the deadline (ask organizers).
 - Challenge 1 (Nebius CTF) link is still unknown.
+- Windows shells hand Python a stdin that child processes cannot inherit (`WinError 6`/`50`), which breaks the container tests and `demo/e2e.py`. Run them with children's stdin set to `DEVNULL` (a wrapper that patches `subprocess.Popen` before `pytest.main`); the tests themselves are fine.
+- DLP's container test uses `index.example.json` only if `dlp/rules/index.json` is absent: move the demo index aside while it runs.
+- `compose.net.yaml` fixes the subnets 10.89.78–82.0/24, so a layer's container tests cannot run while the demo stack is up.
