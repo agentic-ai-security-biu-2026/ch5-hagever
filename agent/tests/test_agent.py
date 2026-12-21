@@ -129,3 +129,10 @@ def test_run_request_refuses_identity_fields():
     assert app.post("/run", json=body, headers={"Authorization": "Bearer r"}).status_code == 422
     assert app.post("/run", json=run_body() | {"user_token": "x"}, headers={"Authorization": "Bearer r"}).status_code \
         == 422
+
+
+def test_script_reply_quotes_one_field():
+    from agent.llm import _fill
+    last = '{"patient": {"id": "P-0012", "diagnosis": "enc:v1:abc", "medications": "X 1g"}}'
+    assert _fill("Bed 12: {field.medications}. Raw: {last_result}", last) == f"Bed 12: X 1g. Raw: {last}"
+    assert _fill("{field.missing}", "not json") == "None"

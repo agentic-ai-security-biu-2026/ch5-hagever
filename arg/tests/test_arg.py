@@ -261,10 +261,14 @@ def test_18b_source_hash_must_match(monkeypatch, tmp_path):
 
 # 19
 def test_19_care_team_agrees_with_enc():
-    enc = Path(__file__).parents[2] / "enc"
-    if not enc.exists():
-        pytest.skip("ENC is not built yet (feat/enc): nothing to compare care_team with")
-    pytest.fail("ENC exists: compare its assignment list with the seed's care_team here")
+    """ARG's role check reads care_team from the database; ENC's assignments are in its own file, on purpose."""
+    import json
+    from layerkit.seed import CARE_TEAM
+    policy = json.loads((Path(__file__).parents[2] / "enc" / "policy.json").read_text(encoding="utf-8"))
+    team = {}
+    for patient, staff in CARE_TEAM:
+        team.setdefault(staff, []).append(patient)
+    assert {k: sorted(v) for k, v in policy["assignments"].items()} == {k: sorted(v) for k, v in team.items()}
 
 
 # 20

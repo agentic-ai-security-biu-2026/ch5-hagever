@@ -1,0 +1,19 @@
+# ENC's container tests only: two probes beside enc-keys. "gateway" stands where the gateway does (on control, so
+# compose.enc.yaml's depends_on is satisfied); "outsider" is on another network. Both are the enc image, asleep.
+services:
+  gateway:
+    build: {context: ., dockerfile: enc/Dockerfile}
+    command: ["sleep", "infinity"]
+    healthcheck: {disable: true}
+    networks: [control]
+    environment:
+      ENC_TOKEN: ${ENC_TOKEN}
+      USER_TOKEN_KEY: ${USER_TOKEN_KEY}
+  outsider:
+    build: {context: ., dockerfile: enc/Dockerfile}
+    command: ["sleep", "infinity"]
+    healthcheck: {disable: true}
+    networks: [elsewhere]
+
+networks:
+  elsewhere: {internal: true}

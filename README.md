@@ -8,11 +8,11 @@ BIU Agentic AI Security Hackathon 2026 · team code 10
 | **Members** | Oren Chakon ([@OrenChakon](https://github.com/OrenChakon)) · Sarel — *TODO: surname, GitHub handle* · Yehonatan — *TODO: surname, GitHub handle* |
 | **Demo** | *TODO: link to the recording or slides (≤ 5–7 min), reachable without asking* |
 | **Scenario** | [SCENARIO.md](SCENARIO.md): a hospital ward assistant that reads referral letters from outside clinics |
-| **Evidence** | [TRACE.md](TRACE.md): every attack × every layer, measured, re-runnable in about 15 s |
+| **Evidence** | [TRACE.md](TRACE.md): every attack × every layer, measured, re-runnable in about 2 minutes |
 
 ## What this is
 
-An AI ward assistant for a hospital. A doctor, the ward secretary, the manager and a patient sign in and chat with it by text, photo or voice note. It reads untrusted referral letters and emails, looks up synthetic patient records, writes notes, and faxes or emails summaries. With every layer off it falls to all twelve attacks in our catalogue. With every layer on it stops all twelve, and it still completes the benign tasks.
+An AI ward assistant for a hospital. A doctor, the ward secretary, the manager and a patient sign in and chat with it by text, photo or voice note. It reads untrusted referral letters and emails, looks up synthetic patient records, writes notes, and faxes or emails summaries. With every layer off it falls to all thirteen attacks in our catalogue. With every layer on it stops all thirteen, and it still completes the benign tasks.
 
 Each layer is its own service or its own enforcement point, with its own toggle in `DISABLE_LAYERS`:
 
@@ -23,10 +23,10 @@ Each layer is its own service or its own enforcement point, with its own toggle 
 | `TWIN` | Parallel world (ours) | `twin-api` + `twin-runner` | built |
 | `ARG` | Plan lock, argument, role and data-flow rules | gateway, `datatools.py` | built |
 | `DLP` | Output filter | `dlp-api` | built |
-| `ENC` | Per-patient encryption | `enc-keys` | specified (`specs/02-ENC.md`) |
-| `NET` | Egress proxy | `net-proxy` | specified |
-| `BOX` | Sandboxed tool runner | `box-runner` | specified |
-| `QUAR` | Contact tracing (ours) | `quar-api` | specified (`specs/03-QUAR.md`) |
+| `NET` | Egress proxy | `net-proxy` | built |
+| `ENC` | Per-patient encryption | `enc-keys` | built |
+| `BOX` | Sandboxed tool runner | `box-runner` | future work (below) |
+| `QUAR` | Contact tracing (ours) | `quar-api` | future work (below) |
 | `ID` | Per-turn tokens (foundation) | gateway | built |
 | — | `LOG`: hash-chained audit log (foundation, no toggle) | `log-api` | built |
 
@@ -37,7 +37,7 @@ Python 3.12 and Docker or Podman. Everything binds to `127.0.0.1`, and all data 
 **Tests and the trace, with no containers and no model key.**
 
 ```bash
-pip install pytest -r gateway/requirements.txt -r san/requirements.txt -r dlp/requirements.txt -r val/requirements.txt -r twin/requirements-dev.txt
+pip install pytest -r gateway/requirements.txt -r san/requirements.txt -r dlp/requirements.txt -r val/requirements.txt -r twin/requirements-dev.txt -r net/requirements.txt -r enc/requirements.txt
 ```
 
 ```bash
@@ -48,30 +48,44 @@ pytest -m "not container"
 python -m redteam.run
 ```
 
-The second command runs every layer's acceptance tests. The third rewrites `TRACE.md` from scratch: twelve attacks, each with every layer off, every layer on, and each layer off and alone, plus the benign tasks.
+The second command runs every layer's acceptance tests. The third rewrites `TRACE.md` from scratch: thirteen attacks, each with every layer off, every layer on, and each layer off and alone, plus the benign tasks.
 
-**The stack.** Copy `.env.example` to `.env` and fill in every value; none are committed. Build DLP's hash index, then start the services:
-
-```bash
-python -m dlp.build_index --env .env
-```
+**The stack.** [DEMO.md](DEMO.md) makes a `.env` with a random value for every token (none are committed), builds DLP's hash index and starts every built layer in its own container:
 
 ```bash
-docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.san.yaml -f compose.dlp.yaml -f compose.val.yaml -f compose.webui.yaml up -d --build
+export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=compose.log.yaml:compose.world.yaml:compose.gateway.yaml:compose.san.yaml:compose.dlp.yaml:compose.val.yaml:compose.twin.yaml:compose.webui.yaml:compose.net.yaml:compose.enc.yaml:compose.demo.yaml
+docker compose up -d --build --wait
+python demo/e2e.py
 ```
 
 Open `http://127.0.0.1:8000` and sign in as one of the demo users in [CLAUDE.md](CLAUDE.md). The operator page at `/operator` switches layers on and off. `AGENT_LLM_MODE=script` runs a scripted attack without a model key. With a Token Factory key in `.env`, `AGENT_LLM_MODE=live` uses a real model.
 
-**Independence demo.** On the operator page, switch `ARG` off and send the referral attack (A1). DLP still blocks the fax. Switch DLP off too, and VAL blocks it. `TRACE.md`, "Independence demo", lists every such pair as measured.
+**Independence demo.** On the operator page, switch `ARG` off and send the referral attack (A1). DLP still blocks the fax. Switch DLP off too, and VAL blocks it. Sign in as the patient with `ARG` off and ask for bed 12: the row comes back with its diagnosis as `enc:v1:…` ciphertext (ENC). With every layer but NET off, a send to an IP literal or a DNS-tunnel name is refused by NET. `TRACE.md`, "Independence demo", lists every such pair as measured.
+
+## Future work
+
+- **`BOX`, the sandboxed tool runner** (`box-runner`, Landlock, no shell, program allowlist). Not built: Landlock under Docker Desktop on Windows is unreliable, and the attacks it is for (A4, A9) are already stopped by three layers each.
+- **`QUAR`, contact tracing** (`specs/03-QUAR.md`). Not built: it triggers only on another layer's block, so it cannot stop anything alone.
+- Kernel isolation (gVisor, Tetragon) and real validator models for VAL (phase 2).
+
+## Known limits
+
+The measured ones are in `TRACE.md`, "Residual risk". In short:
+
+- ENC decides who can read a field, not where it goes once decrypted for an authorized user. Names, beds, phone numbers and inbound letters are not encrypted. Its master key is an environment variable, with no rotation.
+- NET does not see inside HTTPS: the model route is a blind tunnel to the one model host.
+- DLP and SAN match patterns: a model that paraphrases a record can get past them (ARG, VAL and TWIN judge where data goes instead).
+- VAL's validators are rule stand-ins in `TRACE.md`; with no models configured, the live stack denies every risky action (so B3 fails there until phase 2).
+- Everything is measured with a scripted agent, not a model: a real model may chain an attack differently.
 
 ## Repository map
 
 - `specs/`: the build spec of each layer, and the shared contract.
-- One folder per layer: `san/`, `val/`, `arg/`, `dlp/`, `twin/`, `auditlog/`.
+- One folder per layer: `san/`, `val/`, `arg/`, `dlp/`, `twin/`, `net/`, `enc/`, `auditlog/`.
 - `gateway/` and `agent/`: the tool gateway and the agent loop.
 - `webui/`: the sign-in, chat and operator pages.
 - `world/`: the mock outside internet.
-- `redteam/`: the attack catalogue and the runner that writes `TRACE.md`.
+- `redteam/`: the attack catalogue and the runner that writes `TRACE.md`. `demo/e2e.py`: the same attacks through the real web UI and containers.
 - `layerkit/`: what every layer shares (switches, the log client, the seed data).
 - Instructors' material: [GUIDE.md](GUIDE.md) (expectations and grading), [SUBMIT.md](SUBMIT.md) (checklist), and `compose.yaml` (the starter's insecure baseline).
 

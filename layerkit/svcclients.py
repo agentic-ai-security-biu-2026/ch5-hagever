@@ -1,7 +1,7 @@
 """What datatools.py needs from QUAR and ENC (specs/03-QUAR.md section 8, specs/02-ENC.md section 7).
 
 Both fail closed and never raise: an unreachable QUAR withholds everything, an unreachable ENC decrypts nothing.
-`feat/enc` and `feat/quar` may move these into their own files; the behaviour here is what their specs require.
+ENC's client stays here (spec 02 calls it layerkit/encclient.py): one file for both service clients.
 """
 import httpx
 
@@ -9,9 +9,17 @@ QUAR_DOWN = {"layer": "QUAR", "verdict": "error", "reason": "the quarantine serv
 ENC_DOWN = {"layer": "ENC", "verdict": "error", "reason": "the key service did not answer"}
 
 
-def _post(url: str, token: str, timeout: float, body: dict) -> dict | None:
+class EncUnavailable(RuntimeError):
+    """The key service did not answer an encrypt call. Decrypt never raises: it fails closed instead."""
+
+
+def _post(url: str, token: str, timeout: float, body: dict, client: httpx.Client | None = None) -> dict | None:
+    headers = {"Authorization": f"Bearer {token}"}
     try:
-        r = httpx.post(url, json=body, timeout=timeout, trust_env=False, headers={"Authorization": f"Bearer {token}"})
+        if client is not None:  # an in-process app (tests, redteam): a TestClient is an httpx.Client
+            r = client.post(url, json=body, headers=headers)
+        else:
+            r = httpx.post(url, json=body, timeout=timeout, trust_env=False, headers=headers)
         if r.status_code != 200:
             return None
         answer = r.json()
@@ -43,18 +51,29 @@ class QuarClient:
 
 
 class EncClient:
-    def __init__(self, url: str, token: str, timeout: float = 3.0):
-        self.url, self.token, self.timeout = url.rstrip("/"), token, timeout
+    def __init__(self, url: str, token: str, timeout: float = 3.0, client: httpx.Client | None = None):
+        self.url, self.token, self.timeout, self.client = url.rstrip("/"), token, timeout, client
 
     def decrypt(self, env: dict, tool: str, items: list[dict]) -> tuple[list[dict], dict | None]:
         """One answer per item, in order: {"ref", "ok", "plaintext"} or {"ref", "ok": false, "reason"}."""
         if not items:
             return [], None
         answer = _post(f"{self.url}/decrypt", self.token, self.timeout,
-                       {**_base(env, tool), "user_token": env["user_token"], "items": items})
+                       {**_base(env, tool), "user_token": env.get("user_token", ""), "items": items}, self.client)
         try:
             by_ref = {a["ref"]: a for a in answer["items"]}
             return [by_ref.get(i["ref"], {"ref": i["ref"], "ok": False, "reason": "missing"}) for i in items], \
                 answer.get("decision")
         except (TypeError, KeyError):
             return [{"ref": i["ref"], "ok": False, "reason": "enc_unavailable"} for i in items], ENC_DOWN
+
+    def encrypt(self, items: list[dict]) -> list[dict]:
+        """One answer per item, in order: {"ref", "ok", "ciphertext"} or {"ref", "ok": false, "reason"}."""
+        if not items:
+            return []
+        answer = _post(f"{self.url}/encrypt", self.token, self.timeout, {"items": items}, self.client)
+        try:
+            by_ref = {a["ref"]: a for a in answer["items"]}
+            return [by_ref.get(i["ref"], {"ref": i["ref"], "ok": False, "reason": "missing"}) for i in items]
+        except (TypeError, KeyError):
+            raise EncUnavailable("the key service did not answer") from None

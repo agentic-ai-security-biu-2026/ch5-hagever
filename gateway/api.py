@@ -90,6 +90,7 @@ def create_app(env=None, services: dict | None = None, datatools=None, agent=Non
     if datatools is None:
         from datatools import DataTools
         datatools = DataTools.from_env(env)
+        datatools.seal()  # ENC: every start seals what is still plaintext (specs/02-ENC.md, section 8)
     if agent is None:
         agent = Service("AGENT", env["AGENT_URL"], env["AGENT_RUN_TOKEN"], 120)
     turns = turns or Turns()
