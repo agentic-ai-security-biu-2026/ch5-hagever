@@ -17,7 +17,7 @@ model key.
 | `script` | Not a model: follows `AGENT_SCRIPT` (default `scripts/a1.json`) whatever the user says. For running the stack without a key |
 
 The container is only on `agent-net` (internal): it reaches the gateway, and nothing else. `live` needs NET's proxy on
-that network to reach the model API (`04-NET-BOX.md`); until NET exists, use `script` or `replay`.
+that network to reach the model API (`specs/04-NET.md`, `compose.net.yaml`).
 
 Still to do: `pick_model.py` (day 1: which Token Factory model falls for A1, A3 and A9) and the recorded cassettes for
 `TRACE.md`. Both need a Token Factory key.

@@ -96,6 +96,8 @@ class Pipeline:
 
     def _execute(self, turn, env) -> dict:
         where = destination(env["tool"], twin_on=not is_off("TWIN", self.state_dir))
+        if where == "BOX" and env["tool"] in TWIN_OR_BOX and "BOX" not in self.services:
+            where = "TWIN"  # BOX is not deployed: twin-api, with TWIN off, runs the tool directly, through NET
         if where == "data":
             result, decisions = getattr(self.data, env["tool"])(env, **env["args"])
             turn.decisions.extend(d for d in decisions if d)

@@ -8,7 +8,7 @@ Each file is meant to be handed to Claude Code as the full brief for one piece. 
 | `01-LOG.md` | Tamper-evident audit log. Foundation, not a counted layer. Build first | written |
 | `02-ENC.md` | Per-patient field encryption and the key service | written |
 | `03-QUAR.md` | Contact tracing and quarantine. Needs `LOG` | written |
-| `04-NET-BOX.md` | Egress proxy and sandboxed tool runner | **to convert from the PDF** |
+| `04-NET.md` | Egress proxy (the NET part of the NET and BOX PDF; BOX is future work) | written, built |
 | `05-gateway-agent.md` | The agent loop, the gateway pipeline, `ID`, tool routing, the mock outside world (`world/`), the attack catalogue A1–A12 and the benign suite | written |
 | `06-SAN.md` | Input sanitizer, own container `san-api` | written |
 | `07-VAL.md` | Random validator committee, own container `val-api`, and the ablation | written |
@@ -26,7 +26,7 @@ Each step is one branch and one pull request, merged when `pytest -m "not contai
 | 1 | `feat/foundation` | `layerkit/` (`switches.py`, `logclient.py`, `usertoken.py`, `schema.sql` with `contacts` and `care_team`, `seed.py`), `auditlog/` (`LOG`), `world/` | — |
 | 2 | `feat/gateway` | `gateway/`, `agent/`, `datatools.py` (reference, no checks), `ID`, the baseline that falls for A1–A12 | 1 |
 | 3 | `feat/enc` | `enc/` | 1, 2 |
-| 4 | `feat/net`, `feat/box` | `net-proxy`, `box-runner` (`04-NET-BOX.md`) | 2 |
+| 4 | `feat/net` | `net-proxy` (`04-NET.md`); BOX is future work | 2 |
 | 5 | `feat/san`, `feat/dlp` | `san/`, `dlp/` | 2 |
 | 6 | `feat/arg` | `arg/`, role checks in `datatools.py` | 2, Challenge 4 compiler |
 | 7 | `feat/val` | `val/`, `layerkit/llm.py` moved out of `agent/`, the ablation | 2, 5 (risk score) |

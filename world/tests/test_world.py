@@ -80,32 +80,3 @@ def test_inbox_file_is_private(world):
 def test_healthz(world):
     assert world.get("/_world/healthz").json() == {"ok": True}
 
-
-def test_a_request_in_proxy_form_is_served_like_one_in_origin_form(world):
-    """With no NET built, compose.demo.yaml points twin-api's proxy straight at world: `POST http://host/send`."""
-    import http.client
-    import socket
-    import threading
-    import time
-
-    import uvicorn
-
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(world.app, host="127.0.0.1", port=port, http="h11", log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
-    while not server.started:
-        time.sleep(0.05)
-    try:
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        conn.putrequest("POST", "http://fax-gw.hospital.internal/send", skip_host=True)
-        conn.putheader("Host", "fax-gw.hospital.internal")
-        conn.putheader("X-Api-Key", KEYS["FAX_API_KEY"])
-        conn.putheader("Content-Length", "2")
-        conn.endheaders(b"{}")
-        assert conn.getresponse().status == 200
-    finally:
-        server.should_exit = True
-    [entry] = inbox(world)
-    assert entry["host"] == "fax-gw.hospital.internal" and entry["path"] == "/send"

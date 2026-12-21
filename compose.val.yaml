@@ -15,7 +15,7 @@ services:
     build: {context: ., dockerfile: val/Dockerfile}
     user: "10017:10017"
     tmpfs: [/tmp]
-    networks: [control, egress] # egress only to reach the model API (through net-proxy once it exists)
+    networks: [control] # the model API only through net-proxy, which is on control too (compose.net.yaml)
     environment:
       VAL_TOKEN: ${VAL_TOKEN:?set VAL_TOKEN in .env}
       VAL_ADMIN_TOKEN: ${VAL_ADMIN_TOKEN:?set VAL_ADMIN_TOKEN in .env}
@@ -36,7 +36,6 @@ services:
 
 networks:
   control: {internal: true}
-  egress: {}
 
 volumes:
   val-state:

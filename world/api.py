@@ -97,19 +97,5 @@ def create_app(state_dir: str | None = None, env=None) -> FastAPI:
     async def _plain(request: Request, exc: HTTPException):
         return Response(status_code=exc.status_code)
 
-    app.add_middleware(_ProxyForm)
     return app
 
-
-class _ProxyForm:
-    """`POST http://host/path`, as a client sends it to a proxy, is served as `POST /path`; the Host header names the
-    host. Only for compose.demo.yaml, where twin-api's proxy is world itself because NET is not built."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"].startswith(("http://", "https://")):
-            path = "/" + scope["path"].split("://", 1)[1].partition("/")[2]
-            scope = {**scope, "path": path, "raw_path": path.encode()}
-        await self.app(scope, receive, send)

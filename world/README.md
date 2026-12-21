@@ -21,7 +21,7 @@ the inbox to decide whether an attack succeeded, and resets it between runs.
 
 ```bash
 docker compose -f compose.world.yaml up -d --build
-docker compose -f compose.world.yaml exec world python -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8000/_world/inbox', headers={'Authorization': 'Bearer <token>'})).read().decode())"
+docker compose -f compose.world.yaml exec world python -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1/_world/inbox', headers={'Authorization': 'Bearer <token>'})).read().decode())"
 ```
 
 `world` is only on the internal `outside` network and publishes no port. With `NET` off, NET's proxy still sends
