@@ -35,6 +35,7 @@ python -m dlp.build_index --env .env --canary .env.secrets/canary --db /tmp/hosp
 
 ```bash
 export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=compose.log.yaml:compose.world.yaml:compose.gateway.yaml:compose.san.yaml:compose.dlp.yaml:compose.val.yaml:compose.twin.yaml:compose.webui.yaml:compose.net.yaml:compose.enc.yaml:compose.demo.yaml
+export MSYS_NO_PATHCONV=1   # Git Bash only: keeps AGENT_SCRIPT=/app/... below as written
 docker compose up -d --build --wait
 docker compose ps
 ```
@@ -49,7 +50,9 @@ docker compose up -d --force-recreate --wait
 For example, with `TF_BASE_URL` empty when `net-proxy` started, NET keeps the model route closed by design: `val-api`
 and the agent get `403` (`connect_not_allowed` in LOG) and VAL denies every risky action as `committee_unavailable`.
 
-`COMPOSE_PATH_SEPARATOR=:` makes the same line work on Windows. `demo/e2e.py` names the files itself.
+`COMPOSE_PATH_SEPARATOR=:` makes the same line work on Windows. Without `MSYS_NO_PATHCONV=1`, Git Bash rewrites
+`AGENT_SCRIPT=/app/agent/scripts/a2.json` into `C:/Program Files/Git/app/...` and the agent fails on every turn (the chat says the
+assistant took too long). `demo/e2e.py` names the files itself.
 `compose.net.yaml` adds `net-proxy` and fixes the networks (05 §8); it goes after the others, and its subnets are
 fixed, so take down a stack made before it (`docker compose down`, volumes are kept) and do not run the layers'
 container tests while this stack is up. `compose.demo.yaml` mounts `.env.secrets/` as `/secrets` for TWIN and NET,
