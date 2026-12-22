@@ -19,8 +19,10 @@ class Unavailable(Exception):
     """No committee can be drawn (pool too small or of one family)."""
 
 
-def load_pool(path) -> list[dict]:
-    models = json.loads(Path(path).read_text(encoding="utf-8"))["models"]
+def load_pool(path, agent_model: str = "") -> list[dict]:
+    """The validators, without the agent's own model: a model never judges its own actions."""
+    models = [m for m in json.loads(Path(path).read_text(encoding="utf-8"))["models"]
+              if not agent_model or m.get("name") != agent_model]
     if len({m["id"] for m in models}) < SIZE or len({m["family"] for m in models}) < 2:
         raise Unavailable("the pool needs 3 models from at least 2 families")
     return models

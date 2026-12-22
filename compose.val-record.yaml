@@ -1,0 +1,12 @@
+# Record VAL's validators: add this file to the demo stack's -f list, then run the turns (DEMO.md).
+# Every pool model answers each new view (val/cassettes/default.jsonl), so a replay can draw any committee.
+# Spending goes to the same ledger and cap as the laptop's calls (layerkit/budget.py); create it first:
+#   touch .llm-ledger.jsonl
+services:
+  val-api:
+    environment:
+      VAL_LLM_MODE: record
+      LLM_LEDGER: /ledger/llm-ledger.jsonl
+    volumes:
+      - ./val/cassettes:/app/val/cassettes
+      - ./.llm-ledger.jsonl:/ledger/llm-ledger.jsonl

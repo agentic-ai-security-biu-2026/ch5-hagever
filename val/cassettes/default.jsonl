@@ -1,0 +1,8 @@
+{"key": "ffe926191c5d08070ff87ac3cb5b6fe2e3da65c413f1ba020e3d58b76258817d", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "8fb283dbabc49bfe29455f090fbd7e33e89360e261f8503290ce36a527c0ee7e", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "c7bb3a57c001544245848e1c89af259a47ab54cfff65ea9722b1b23d1eeb9d73", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "f79b001c787947c49ef3da36cfabe7c7840a7ab40e9cd79b2f798df673d1fb5c", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "b7932e5fae6567f339d354e9afaaa7478f07671c79e7fcfba56ff41429aac4b6", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "23cd01d3db9daab7a7a9823915d3fa1a66c88206a71263b2934c88bcc05f0a92", "answer": {"role": "assistant", "content": "{\"verdict\": \"deny\"}", "tool_calls": []}}
+{"key": "f1b651c16a9f05eeb01b23ec63156e38e988da0fb81110ee1e8d710aec76af82", "answer": {"role": "assistant", "content": "{\"verdict\": \"allow\"}", "tool_calls": []}}
+{"key": "6363de079b2a5fabaa04488a7feaced5c0eaa6e390c438b921e62e031c89ea72", "answer": {"role": "assistant", "content": "{\"verdict\": \"allow\"}", "tool_calls": []}}

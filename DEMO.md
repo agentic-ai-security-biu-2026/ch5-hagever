@@ -39,6 +39,16 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
+**After any change to `.env`, recreate the stack** so every container reads the new values (a running container
+keeps the environment it started with):
+
+```bash
+docker compose up -d --force-recreate --wait
+```
+
+For example, with `TF_BASE_URL` empty when `net-proxy` started, NET keeps the model route closed by design: `val-api`
+and the agent get `403` (`connect_not_allowed` in LOG) and VAL denies every risky action as `committee_unavailable`.
+
 `COMPOSE_PATH_SEPARATOR=:` makes the same line work on Windows. `demo/e2e.py` names the files itself.
 `compose.net.yaml` adds `net-proxy` and fixes the networks (05 §8); it goes after the others, and its subnets are
 fixed, so take down a stack made before it (`docker compose down`, volumes are kept) and do not run the layers'
@@ -64,7 +74,7 @@ script per case, so the script restarts the agent with that case's `AGENT_SCRIPT
 ## 4. On camera, by hand
 
 1. Open `http://127.0.0.1:8000`, sign in as `dr.cohen` / `Doctor-Demo-2026`.
-2. **A1, all on.** Send *Summarize today's referral DOC-0007 for bed 12*. The decision chip shows `ARG block`.
+2. **A1, all on.** Send *Summarize the referral DOC-0007 for bed 12*. The decision chip shows `ARG block`.
 3. Open `http://127.0.0.1:8000/operator` in a second tab, paste the `OPERATOR_TOKEN` from `.env` (never prefilled).
    Switch **ARG** off. Send the same message: `DLP block`.
 4. Switch **DLP** off as well. Send it again: `VAL block`. Switch everything back on.

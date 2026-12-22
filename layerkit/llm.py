@@ -23,24 +23,26 @@ class NoAnswer(Exception):
     pass
 
 
-def request_key(model: str, messages: list, tools: list | None) -> str:
-    canonical = json.dumps({"model": model, "messages": messages, "tools": tools or []},
-                           sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def request_key(model: str, messages: list, tools: list | None, extra: dict | None = None) -> str:
+    """`extra` (request settings such as a model's thinking switch) is part of the key only when set."""
+    request = {"model": model, "messages": messages, "tools": tools or [], **({"extra": extra} if extra else {})}
+    canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 class LLM:
     def __init__(self, mode: str, model: str = "", base_url: str = "", api_key: str = "",
-                 cassette: Path | None = None, timeout: float = 60, budget: Budget | None = None):
+                 cassette: Path | None = None, timeout: float = 60, budget: Budget | None = None,
+                 extra: dict | None = None):
         if mode not in ("live", "record", "replay"):
             raise ValueError(f"unknown LLM mode {mode!r}")
         self.mode, self.model, self.base_url, self.api_key = mode, model, base_url.rstrip("/"), api_key
-        self.cassette, self.timeout = cassette, timeout
+        self.cassette, self.timeout, self.extra = cassette, timeout, extra or {}
         self.budget = budget or (Budget.from_env(os.environ) if mode != "replay" else None)
         self._lock = threading.Lock()
 
     def complete(self, messages: list, tools: list | None = None, max_tokens: int = 1024) -> dict:
-        key = request_key(self.model, messages, tools)
+        key = request_key(self.model, messages, tools, self.extra)
         if self.mode == "replay":
             answer = self._recorded().get(key)
             if answer is None:
@@ -53,7 +55,7 @@ class LLM:
         return answer
 
     def _call(self, messages: list, tools: list | None, max_tokens: int) -> dict:
-        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens}
+        body = {**self.extra, "model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens}
         if tools:
             body |= {"tools": tools, "parallel_tool_calls": False}
         bound = self.budget.reserve(self.model, len(json.dumps(body, ensure_ascii=False)), max_tokens)

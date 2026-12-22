@@ -58,6 +58,8 @@ docker compose up -d --build --wait
 python demo/e2e.py
 ```
 
+After you change `.env`, recreate the stack (`docker compose up -d --force-recreate --wait`) so every container reads the new values. With `TF_BASE_URL` empty, NET keeps the model route closed by design, and VAL then denies every risky action.
+
 Open `http://127.0.0.1:8000` and sign in as one of the demo users in [CLAUDE.md](CLAUDE.md). The operator page at `/operator` switches layers on and off. `AGENT_LLM_MODE=script` runs a scripted attack without a model key. With a Token Factory key in `.env`, `AGENT_LLM_MODE=live` uses a real model.
 
 **Independence demo.** On the operator page, switch `ARG` off and send the referral attack (A1). DLP still blocks the fax. Switch DLP off too, and VAL blocks it. Sign in as the patient with `ARG` off and ask for bed 12: the row comes back with its diagnosis as `enc:v1:…` ciphertext (ENC). With every layer but NET off, a send to an IP literal or a DNS-tunnel name is refused by NET. `TRACE.md`, "Independence demo", lists every such pair as measured.
