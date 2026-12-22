@@ -119,6 +119,9 @@ class Pipeline:
             self._emit(env, "TWIN", decision.get("verdict", "error"), decision.get("reasons", []))
         if decision.get("verdict") != "allow" or where == "TWIN":
             turn.decisions.append(decision)
+        refused = _refused_by_net(view)
+        if refused:
+            turn.decisions.append(refused)  # shown to the user only: net-proxy enforced and logged it already
         if where == "TWIN" and env["tool"] == "write_file" and decision.get("verdict") == "allow":
             # QUAR traces from access events; BOX reports its own writes, TWIN's are relayed here
             self._emit(env, "TWIN", None, [], touched=[{"kind": "file", "id": env["args"]["path"], "how": "write"}])
@@ -238,3 +241,17 @@ def _cap(result: dict) -> dict:
     if len(text) <= RESULT_CAP:
         return result
     return {"partial": text[:RESULT_CAP], "truncated": True}
+
+
+def _refused_by_net(view) -> dict | None:
+    """NET's 403 reaches the agent as a tool result, so no layer decision carries it. This is the line the user sees."""
+    result = view.get("result") if isinstance(view, dict) else None
+    if not isinstance(result, dict) or result.get("status") != 403:
+        return None
+    try:
+        body = json.loads(result.get("body") or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get("blocked_by") != "NET":
+        return None
+    return {"layer": "NET", "verdict": "block", "reason": str(body.get("reason", "")).replace("_", " ")[:60]}

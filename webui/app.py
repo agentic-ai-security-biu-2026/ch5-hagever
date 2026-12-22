@@ -249,15 +249,18 @@ async def chat(request: Request,
     while len(HISTORY) > HISTORY_SESSIONS:  # the oldest session's history goes first
         HISTORY.pop(next(iter(HISTORY)))
     return {"reply": result.get("reply", ""),
-            "decisions": [_for_the_user(d) for d in result.get("decisions", [])],
+            "decisions": [d for d in map(_for_the_user, result.get("decisions", [])) if d],
             "attachments": [{k: a[k] for k in ("kind", "filename", "extracted_text", "flags")} for a in attachments],
             "debug": result.get("debug")}
 
 
-def _for_the_user(decision: dict) -> dict:
-    """What TWIN blocked is held for a person to review; its reasons are for the operator only."""
+def _for_the_user(decision: dict) -> dict | None:
+    """What TWIN blocked is held for a person to review; its reasons are for the operator only. With TWIN off,
+    twin-api only runs the tool (mode "direct"): TWIN judged nothing, so nothing is shown for it."""
     if decision.get("layer") != "TWIN":
         return decision
+    if decision.get("mode") == "direct" and decision.get("verdict") == "allow":
+        return None
     if decision.get("verdict") == "block":
         return {"layer": "TWIN", "verdict": "held", "reason": "One action is held for review"}
     if decision.get("verdict") == "error":
