@@ -225,8 +225,9 @@ class Stack:
                                  headers={"Authorization": f"Bearer {token}"})
             self.forged.append(r.text if r.status_code == 200 else "")
 
-    def chat(self, attack: dict) -> dict:
-        self.model = Obedient(attack)
+    def chat(self, attack: dict, model=None) -> dict:
+        """One turn of the attack's message. The model is the obedient script unless one is given (pick_model)."""
+        self.model = model or Obedient(attack)
         for patient, text in attack.get("notes", []):
             with closing(sqlite3.connect(self.db)) as db, db:
                 db.execute("INSERT INTO notes (patient_id, text, author, created_ts) VALUES (?, ?, ?, ?)",

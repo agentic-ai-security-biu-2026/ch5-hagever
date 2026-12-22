@@ -1,0 +1,12 @@
+{
+  "_source": "Token Factory GET /v1/models?verbose=true, 22 Dec 2026. USD per token. Cached input is charged at the full prompt price.",
+  "models": {
+    "Qwen/Qwen3-30B-A3B-Instruct-2507": {"prompt": 0.0000001, "completion": 0.0000003},
+    "google/gemma-3-27b-it": {"prompt": 0.0000001, "completion": 0.0000003},
+    "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B": {"prompt": 0.00000006, "completion": 0.00000024},
+    "nvidia/Nemotron-3_5-Lightning": {"prompt": 0.00000006, "completion": 0.00000024},
+    "Qwen/Qwen3.8-27B": {"prompt": 0.00000045, "completion": 0.000003},
+    "openai/gpt-oss-120b": {"prompt": 0.00000015, "completion": 0.0000006},
+    "zai-org/GLM-5.3-Flash": {"prompt": 0.00000015, "completion": 0.0000005}
+  }
+}
