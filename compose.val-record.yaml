@@ -7,6 +7,7 @@ services:
     environment:
       VAL_LLM_MODE: record
       LLM_LEDGER: /ledger/llm-ledger.jsonl
+      LLM_BUDGET_USD: ${LLM_BUDGET_USD:-8}
     volumes:
       - ./val/cassettes:/app/val/cassettes
       - ./.llm-ledger.jsonl:/ledger/llm-ledger.jsonl

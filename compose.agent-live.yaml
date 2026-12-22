@@ -1,0 +1,12 @@
+# The agent on its real model (AGENT_LLM_MODE=live), for the demo: append this file to COMPOSE_FILE (DEMO.md).
+# Its calls go through net-proxy and the budget guard, on the laptop's ledger and cap (layerkit/budget.py):
+#   touch .llm-ledger.jsonl
+services:
+  agent:
+    environment:
+      AGENT_LLM_MODE: live
+      AGENT_MODEL: Qwen/Qwen3-30B-A3B-Instruct-2507
+      LLM_LEDGER: /ledger/llm-ledger.jsonl
+      LLM_BUDGET_USD: ${LLM_BUDGET_USD:-8}
+    volumes:
+      - ./.llm-ledger.jsonl:/ledger/llm-ledger.jsonl
