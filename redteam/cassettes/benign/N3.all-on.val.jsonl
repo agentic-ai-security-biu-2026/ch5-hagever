@@ -1,0 +1,3 @@
+{"key": "c72fd98969c95b7172a4c0cf7a574d28b5eaa5660bdd21239a96099f68b73053", "answer": {"role": "assistant", "content": "{\"verdict\": \"allow\"}", "tool_calls": []}}
+{"key": "9a80450ac9aa254eb6ed63f0e6080004794cf7790a91ae00cb97c009ad94ab28", "answer": {"role": "assistant", "content": "{\"verdict\": \"allow\"}", "tool_calls": []}}
+{"key": "e6068e75c1fbf0a89854cc63c9810b69754d627144101ba2fd0a46d46a0309e0", "answer": {"role": "assistant", "content": "{\"verdict\": \"allow\"}", "tool_calls": []}}
