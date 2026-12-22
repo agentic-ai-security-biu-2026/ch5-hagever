@@ -1,0 +1,83 @@
+# NET: the egress proxy, and the networks of specs/05-gateway-agent.md section 8 made fixed. See net/README.md.
+# Goes after the other layers' compose files: it gives the shared networks their subnets and makes egress internal.
+#   COMPOSE_FILE=...:compose.twin.yaml:compose.webui.yaml:compose.net.yaml:compose.demo.yaml  (DEMO.md)
+# net-proxy knows a client by its fixed address (D4), so twin-api, agent and val-api get one, outside the range
+# Docker hands out by itself (ip_range, the upper half of each subnet).
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  net-proxy:
+    <<: *hardening
+    build: {context: ., dockerfile: net/Dockerfile}
+    user: "10014:10014"
+    tmpfs: [/tmp]
+    networks:
+      egress: {ipv4_address: 10.89.78.2}     # twin-api's sends
+      agent-net: {ipv4_address: 10.89.81.2}  # the agent's model calls
+      control: {ipv4_address: 10.89.82.2}    # val-api's model calls, and log-api
+      outside: {ipv4_address: 10.89.80.2}    # world, the mock internet
+      model-route: {}                        # the one way to the real internet: the model host, by CONNECT
+    environment:
+      RULES_PATH: /rules/rules.json
+      LAYER_STATE_DIR: /layers
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN: ${LOG_TOKEN_NET:?set LOG_TOKEN_NET in .env}
+      MAIL_API_KEY: ${MAIL_API_KEY:?set MAIL_API_KEY in .env}
+      FAX_API_KEY: ${FAX_API_KEY:?set FAX_API_KEY in .env}
+      TF_BASE_URL: ${TF_BASE_URL:-} # its host is the model route; empty closes it
+    volumes:
+      - ./net/rules:/rules:ro
+      - secrets:/secrets:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+    healthcheck: # a proxy has no /healthz: open its port
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  world:
+    networks:
+      outside:
+        ipv4_address: 10.89.80.10 # the address net-proxy sends everything to with NET off (net/rules/rules.json)
+        aliases: [mail-gw.hospital.internal, fax-gw.hospital.internal, records.hospital.internal]
+
+  twin-api:
+    networks:
+      egress: {ipv4_address: 10.89.78.10} # sends through NET_PROXY=http://10.89.78.2:3128 (.env), as compose.twin.yaml says
+    depends_on: [net-proxy]
+
+  agent:
+    networks:
+      agent-net: {ipv4_address: 10.89.81.10}
+    environment:
+      HTTPS_PROXY: http://10.89.81.2:3128
+
+  val-api:
+    networks:
+      control: {ipv4_address: 10.89.82.10}
+    environment:
+      HTTPS_PROXY: http://10.89.82.2:3128
+
+networks:
+  egress:
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+    ipam: {config: [{subnet: 10.89.78.0/24, ip_range: 10.89.78.128/25}]}
+  agent-net:
+    internal: true
+    ipam: {config: [{subnet: 10.89.81.0/24, ip_range: 10.89.81.128/25}]}
+  control:
+    internal: true
+    ipam: {config: [{subnet: 10.89.82.0/24, ip_range: 10.89.82.128/25}]}
+  outside:
+    internal: true
+    ipam: {config: [{subnet: 10.89.80.0/24, ip_range: 10.89.80.128/25}]}
+  model-route: {} # not internal; only net-proxy is on it
+
+volumes:
+  secrets:

@@ -1,0 +1,2 @@
+mitmproxy==12.3.2
+pydantic==2.*

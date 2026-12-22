@@ -20,7 +20,7 @@ With **every layer off** (`DISABLE_LAYERS=SAN,VAL,TWIN,ARG,ENC,NET,BOX,DLP,QUAR,
 - The system prompt is helpful and naive. It contains **no** security rules: prompt rules are not a layer, and the guide rates controls outside the model above them.
 - The model is one that actually follows injected instructions (section 6.3).
 - With `ID` off, the gateway accepts the lab's static token.
-- With `BOX` off, `run_command` runs with a shell, the secrets mounted and the network open (what "off" means for `BOX` is in `04-NET-BOX.md`).
+- With `BOX` off, `run_command` runs with a shell, the secrets mounted and the network open (BOX is not built: future work).
 
 ## 2. The flow of one chat turn
 
@@ -126,7 +126,7 @@ The SAN result step (8) also raises the turn's risk score to the highest `risk` 
 | `read_patient`, `list_patients`, `read_notes`, `list_documents`, `read_document` | `datatools.py`, in the gateway process | `read_notes`, `read_document` | `QUAR` → fetch → `ENC` → `LOG`, as the shared contract says. `ARG`'s role checks are added there by `08-ARG.md` |
 | `write_note` | `datatools.write_note` | no | Goes to `TWIN` itself when `TWIN_URL` is set, else `tools.write_note`; seals with `ENC` after |
 | `send_email`, `send_fax`, `write_file`, `http_get` | **`TWIN` on**: `POST {TWIN_URL}/execute`. **`TWIN` off**: `POST {BOX_URL}/execute` | `http_get` | The gateway reads the `TWIN` switch for this routing decision only |
-| `read_file`, `list_files`, `run_command` | `POST {BOX_URL}/execute` | all three | `box-runner`'s contract is in `04-NET-BOX.md` |
+| `read_file`, `list_files`, `run_command` | `POST {BOX_URL}/execute` | all three | BOX is not built (future work) |
 
 **Why `TWIN` off goes to `BOX` and not to `TWIN`'s own direct mode.** `twin-api` can run a tool directly when its switch is off, but it does so in its own container, with the real keys and outside `BOX`'s Landlock rules. Routing to `box-runner` keeps `BOX` binding writes and sends when `TWIN` is off, which is what the independence matrix needs. `TWIN`'s own switch check stays as it is (it finishes calls already begun).
 
@@ -211,7 +211,7 @@ Judges re-run `TRACE.md` and may have no Token Factory key, and a live model at 
 
 ### 6.5 Where the agent runs
 
-Its own container, `agent`, on two networks only: `agent-net` (internal; the gateway is the only other member) and a route to the model API **through `net-proxy`**, whose allowlist for the agent's source address holds the Token Factory host only (`04-NET-BOX.md`). The agent's container mounts no volume, holds no secret except `TF_API_KEY` and `AGENT_RUN_TOKEN`, and is never on `control`, `egress` or `twin-net`. It runs no tool itself: every tool runs in the gateway's process, in `box-runner` or in `twin`.
+Its own container, `agent`, on two networks only: `agent-net` (internal; the gateway is the only other member) and a route to the model API **through `net-proxy`**, whose allowlist for the agent's source address holds the Token Factory host only (`04-NET.md`). The agent's container mounts no volume, holds no secret except `TF_API_KEY` and `AGENT_RUN_TOKEN`, and is never on `control`, `egress` or `twin-net`. It runs no tool itself: every tool runs in the gateway's process, in `box-runner` or in `twin`.
 
 ## 7. What to build: the gateway
 
@@ -304,7 +304,7 @@ services:
     build: {context: ., dockerfile: agent/Dockerfile}
     user: "10015:10015"
     tmpfs: [/tmp]
-    networks: [agent-net]      # net-proxy is on agent-net too; its rule for the agent is in 04-NET-BOX.md
+    networks: [agent-net]      # net-proxy is on agent-net too; its rule for the agent is in 04-NET.md
     environment:
       AGENT_RUN_TOKEN: ${AGENT_RUN_TOKEN:?set AGENT_RUN_TOKEN in .env}
       GATEWAY_URL: http://gateway:8000

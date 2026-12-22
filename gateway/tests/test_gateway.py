@@ -216,6 +216,15 @@ def test_06b_send_fax_reaches_twin_or_box(stack):
     assert len(stack.calls_to("TWIN")) == 1 and len(stack.calls_to("BOX")) == 1
 
 
+def test_06c_twin_off_and_no_box_runs_sends_in_twin_api(stack):
+    """BOX is not deployed: with TWIN off, writes and sends go to twin-api, which runs them directly (its documented
+    TWIN-off path) through NET. Commands still need BOX."""
+    stack.services.pop("BOX")
+    stack.disable("TWIN")
+    stack.chat(calls=[fax()])
+    assert len(stack.calls_to("TWIN")) == 1
+
+
 # 7
 def test_07_order(stack, monkeypatch):
     import arg

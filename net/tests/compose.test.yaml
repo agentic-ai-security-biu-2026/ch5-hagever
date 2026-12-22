@@ -1,0 +1,33 @@
+# For net/tests/test_net_containers.py only: probes in the clients' places, so NET is tested on the real networks.
+#   compose.log.yaml + compose.world.yaml + compose.net.yaml + this file
+
+x-probe: &probe
+  build: {context: ., dockerfile: net/Dockerfile}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  command: ["sleep", "infinity"]
+
+services:
+  net-proxy:
+    volumes: ["${NET_TEST_SECRETS:?}:/secrets:ro"] # a synthetic canary
+
+  twin-api: # at twin-api's address on egress
+    <<: *probe
+    networks:
+      egress: {ipv4_address: 10.89.78.10}
+
+  stranger: # on egress, at an address NET does not know
+    <<: *probe
+    networks:
+      egress: {ipv4_address: 10.89.78.99}
+
+  agent:
+    <<: *probe
+    networks:
+      agent-net: {ipv4_address: 10.89.81.10}
+
+  val-api:
+    <<: *probe
+    networks:
+      control: {ipv4_address: 10.89.82.10}
