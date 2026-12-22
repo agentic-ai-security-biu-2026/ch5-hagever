@@ -78,7 +78,7 @@ class Budget:
                            "completion_tokens": ct, "usd": round(usd, 8), "estimated": estimated})
         with self._lock:
             self._held = max(0.0, self._held - bound)
-            with self.ledger.open("a", encoding="utf-8") as f:
+            with self.ledger.open("a", encoding="utf-8", newline="\n") as f:
                 f.write(line + "\n")
         return usd
 

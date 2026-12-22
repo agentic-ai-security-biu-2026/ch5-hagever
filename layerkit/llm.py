@@ -50,7 +50,7 @@ class LLM:
             return answer
         answer = self._call(messages, tools, max_tokens)
         if self.mode == "record":
-            with self._lock, self.cassette.open("a", encoding="utf-8") as f:  # the key never goes in here
+            with self._lock, self.cassette.open("a", encoding="utf-8", newline="\n") as f:  # the key never goes in here
                 f.write(json.dumps({"key": key, "answer": answer}, ensure_ascii=False) + "\n")
         return answer
 
