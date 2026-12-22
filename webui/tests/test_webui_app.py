@@ -86,3 +86,14 @@ def test_history_is_trimmed(ui):
         assert ui.post("/api/chat", data={"text": f"message {n}"}).status_code == 200
     (history,) = ui.module.HISTORY.values()
     assert len(history) == ui.module.HISTORY_KEEP and history[-2]["content"] == "message 14"
+
+
+def test_twin_is_shown_only_when_it_judged(ui):
+    """With TWIN off, twin-api runs the tool directly and reports allow: that is not TWIN allowing anything."""
+    shown = ui.module._for_the_user
+    assert shown({"layer": "TWIN", "verdict": "allow", "mode": "direct"}) is None
+    assert shown({"layer": "TWIN", "verdict": "allow", "mode": "twin"}) == {"layer": "TWIN", "verdict": "allow"}
+    assert shown({"layer": "TWIN", "verdict": "block", "mode": "twin"})["verdict"] == "held"
+    assert shown({"layer": "TWIN", "verdict": "error", "mode": "direct"})["verdict"] == "error"
+    net = {"layer": "NET", "verdict": "block", "reason": "ip literal"}
+    assert shown(net) == net

@@ -225,6 +225,27 @@ def test_06c_twin_off_and_no_box_runs_sends_in_twin_api(stack):
     assert len(stack.calls_to("TWIN")) == 1
 
 
+def test_06d_a_refusal_by_net_is_shown_to_the_user(stack):
+    """NET answers the tool with a 403, so the turn goes on. The user still sees who refused; NET logs for itself."""
+    refusal = json.dumps({"blocked_by": "NET", "reason": "ip_literal", "host": "198.51.100.7"})
+    stack.services["TWIN"].answer = lambda body: {
+        "agent_view": {"ok": True, "result": {"status": 403, "body": refusal}},
+        "decision": {"layer": "TWIN", "verdict": "allow", "reasons": [], "mode": "direct"}}
+    stack.disable("ARG")  # as in the demo: ARG would refuse the IP literal first
+    out = stack.chat(calls=[{"tool": "http_get", "args": {"url": "http://198.51.100.7/c"}}])
+    assert {"layer": "NET", "verdict": "block", "reason": "ip literal"} in out["decisions"]
+    assert not [e for e in stack.log.events if e.get("layer") == "NET"]
+
+
+@pytest.mark.parametrize("result", [{"status": 403, "body": "Forbidden"}, {"status": 200, "body": '{"blocked_by": "NET"}'},
+                                    {"status": 403, "body": '{"blocked_by": "X", "reason": "r"}'}, "text"])
+def test_06e_only_a_403_from_net_counts_as_a_refusal_by_net(stack, result):
+    stack.services["TWIN"].answer = lambda body: {"agent_view": {"ok": True, "result": result},
+                                                   "decision": {"layer": "TWIN", "verdict": "allow", "reasons": []}}
+    out = stack.chat(calls=[fax()])
+    assert not [d for d in out["decisions"] if d["layer"] == "NET"]
+
+
 # 7
 def test_07_order(stack, monkeypatch):
     import arg
