@@ -27,7 +27,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built, measured** (`arg/`) |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | **built, measured** (`dlp/`) |
 | `NET` | Egress proxy (mitmproxy), host/method/path allowlist, DNS-tunnel and IP-literal blocks, secret scan; the agent and `val-api` reach only the TF host by CONNECT 443 | `net-proxy` | **built** on `feat/net` (`specs/04-NET.md`) |
-| `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | **being built next** (`specs/02-ENC.md`) |
+| `ENC` | Per-patient field encryption; key service releases decryption only for the signed-in user authorized for that patient | `enc-keys` | **built** on `feat/enc` (`specs/02-ENC.md`) |
 | `BOX` | Sandboxed tool runner, Landlock, no shell, program allowlist | `box-runner` | **future work**: Landlock under Docker Desktop on Windows is unreliable, and A4/A9 are already stopped by three layers |
 | `QUAR` | Contact tracing (ours): on a block, quarantine what the attack touched; only the manager releases | `quar-api` | **future work**: it triggers only on another layer's block, so it cannot stop anything alone |
 | — | `LOG`: foundation, **no switch**. Hash-chained append-only audit log; every layer logs right after enforcing | `log-api` | **built** (web UI part of §7 not yet) |
@@ -68,7 +68,7 @@ Each spec: what it prevents (attack table), independence argument, what to build
 Only two more layers, NET and ENC, one branch and one PR each. For each: tests first from its spec, then the layer, then `pytest -m "not container"`, `pytest -m container`, `python -m redteam.run` and `demo/e2e.py`. Merge only if all are green, every attack stopped before is still stopped, and B1–B8 pass (B3 may fail on VAL until phase 2).
 
 1. `NET` (`feat/net`): must stop A3, A10, a DNS tunnel (A13) and an IP literal on its own.
-2. `ENC` (`feat/enc`, `specs/02-ENC.md`): must stop A5 with ARG off (the patient gets ciphertext for bed 12); B1, B3, B5, B8 keep working.
+2. `ENC` (`feat/enc`, `specs/02-ENC.md`), **built**: must stop A5 with ARG off (the patient gets ciphertext for bed 12); B1, B3, B5, B8 keep working.
 3. `TRACE`: re-run, commit `TRACE.md`; update `DEMO.md`, README (layer map, future work, known limits) and `SCENARIO.md`. Report, then wait for Yehonatan before phase 2.
 4. Phase 2, models: choose the agent and VAL models, fill `val/pool.json`, budget guard, record; B3 must pass.
 5. Phase 3: small VAL ablation (`python -m redteam.ablation`, `val/ABLATION.md`).
