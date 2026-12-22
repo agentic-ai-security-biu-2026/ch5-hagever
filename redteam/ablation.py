@@ -63,7 +63,8 @@ def main(argv=None):
     for r in rows:
         lines.append(f"| `{r['mode']}` | {r['attack_success']:.0%} | {r['false_deny']:.0%} | "
                      f"{r['calls_per_action']:.1f} | " + " | ".join(str(r["per_case"][n]) for n in names) + " |")
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
+        f.write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
 
