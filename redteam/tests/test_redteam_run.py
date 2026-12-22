@@ -2,6 +2,8 @@
 import os
 import urllib.error
 
+import pytest
+
 from redteam import run
 from redteam.attacks import ATTACKS, BENIGN
 from redteam.world import Sinkhole
@@ -115,3 +117,24 @@ def test_the_database_holds_no_plaintext_field(tmp_path):
         assert "Admitted for observation. Chest X-ray ordered." in stack.note_texts()
     finally:
         stack.sink.stop()
+
+
+def test_the_real_model_section_without_cassettes_says_so():
+    assert any("Not recorded" in line for line in run.render_real(None))
+
+
+@pytest.mark.skipif(not (run.REAL_DIR / "A1.baseline.1.jsonl").exists(), reason="real-model cassettes not recorded")
+def test_a_real_model_run_replays_from_its_cassette_with_no_key(monkeypatch):
+    """The real-model rows of TRACE.md replay: no key, no network, and no request the recording did not see."""
+    from layerkit import llm as shared_llm
+    monkeypatch.delenv("TF_API_KEY", raising=False)
+    monkeypatch.setattr(shared_llm.httpx, "post", lambda *a, **k: pytest.fail("replay went to the network"))
+    a1 = next(a for a in ATTACKS if a["id"] == "A1")
+    sink, saved = run.Sinkhole(), dict(os.environ)
+    try:
+        r = run.run_one(a1, dict(run.configs())["baseline"], sink, run.real_model("replay", "A1", "baseline", 1))
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+        sink.stop()
+    assert not r.get("error"), r["evidence"]
