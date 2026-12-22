@@ -6,7 +6,7 @@ BIU Agentic AI Security Hackathon 2026 · team code 10
 | --- | --- |
 | **Team** | Hagever |
 | **Members** | Oren Chakon ([@OrenChakon](https://github.com/OrenChakon)) · Sarel Lieberman ([@sarellieberman](https://github.com/sarellieberman)) · Yehonatan Margalit ([@yehonatan-margalit](https://github.com/yehonatan-margalit)) |
-| **Demo** | [Demo video, 3:53](https://youtu.be/pr4V5I72xFw) (narrated, with captions) |
+| **Demo** | [Demo video, 6:33](https://youtu.be/QWDxp72qt8w) (narrated, with captions) |
 | **Scenario** | [SCENARIO.md](SCENARIO.md): a hospital ward assistant that reads referral letters from outside clinics |
 | **Evidence** | [TRACE.md](TRACE.md): every attack × every layer, measured, re-runnable with no key in about 2 minutes |
 
