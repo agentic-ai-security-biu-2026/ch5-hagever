@@ -1,0 +1,26 @@
+# Glue for the demo stack: every built layer in one project while NET and BOX are not built. See DEMO.md.
+#   docker compose -f compose.log.yaml -f compose.world.yaml -f compose.gateway.yaml -f compose.san.yaml \
+#     -f compose.dlp.yaml -f compose.val.yaml -f compose.twin.yaml -f compose.webui.yaml -f compose.demo.yaml up -d --build
+# Make .env.secrets/canary first (DEMO.md). Set NET_PROXY=http://world:8000 in .env: with no NET, twin-api replays straight to the mock internet.
+# Known limit: nothing filters that route. It reaches only `world`, never the real internet.
+
+services:
+  mcp-gateway: # compose.twin.yaml attaches it to the lab stub in compose.yaml, which this stack does not run
+    image: busybox
+    profiles: [lab]
+
+  twin-api:
+    networks: [twin-out, control] # twin-out: to world, standing in for NET; control: the web UI's Release
+    volumes: ["./.env.secrets:/secrets:ro"] # holds `canary`, which TWIN and DLP watch for; .env.* is never committed
+
+  world:
+    networks: [outside, twin-out]
+
+  agent:
+    environment: {HTTPS_PROXY: ""} # NET_PROXY points at world here; the model route is compose.live.yaml's job
+
+  val-api:
+    environment: {HTTPS_PROXY: ""}
+
+networks:
+  twin-out: {internal: true}
