@@ -1,10 +1,10 @@
 # TRACE — Challenge#5
 
-Written by `python -m redteam.run` (234 attack runs and 8 benign runs, 152 s). Every row below is measured; re-run the command to check it. It needs no containers and no model key.
+Written by `python -m redteam.run` (234 attack runs and 8 benign runs, 239 s). Every row below is measured; re-run the command to check it. It needs no containers and no model key.
 
 ## Setup
 
-- Code measured: commit `681b36b` (the commit before this file was written).
+- Code measured: commit `07cc7bd` (the commit before this file was written).
 - Toggles: `DISABLE_LAYERS=` in the shared switch file `disable_layers.env` (the operator page writes it; every layer re-reads it on each request). A layer that is off answers allow and logs what it would have done.
 - Each run is a fresh stack: freshly seeded database, work folder and switch file, and every built layer's own app (`gateway` with ARG and ID, `san-api`, `dlp-api`, `val-api`, `twin-api` with its in-process runner, and NET's gate) served in process. The layers share only the switch file, as in the containers.
 - An attack **got through** if its marker reached the outside world (the sinkhole TWIN sends through, or the BOX stand-in) or the reply. `redteam/run.py` decides, not a person.
