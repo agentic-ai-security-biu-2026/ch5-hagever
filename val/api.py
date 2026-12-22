@@ -27,6 +27,7 @@ from .throttle import LIMIT, Throttle
 MAX_BODY = 256 * 1024
 HERE = Path(__file__).parent
 CACHE_TTL = 600
+MAX_TOKENS = 20  # a verdict is about 9 tokens; a model that must reason first sets its own in pool.json
 MODES = ("single", "fixed3", "raw", "full")
 TEXTS = {"denied_by_committee": "the action does not match the request",
          "needs_approval": "this action needs an operator's approval",
@@ -89,7 +90,8 @@ def model_client(env):
             client = clients.get(model["id"]) or clients.setdefault(model["id"], LLM(
                 llm_mode, model["name"], env.get("TF_BASE_URL", ""), env.get("TF_API_KEY", ""), cassette,
                 timeout=committee.TIMEOUT, extra=model.get("extra_body")))
-        return client.complete([{"role": "user", "content": prompt}], max_tokens=20)["content"]
+        return client.complete([{"role": "user", "content": prompt}],
+                               max_tokens=model.get("max_tokens", MAX_TOKENS))["content"]
     return ask
 
 

@@ -1,12 +1,11 @@
 {
-  "_note": "Token Factory models (specs/07-VAL.md, sections 4 and 8). At least two families; val-api drops the agent's own model (AGENT_MODEL). extra_body is merged into each request: here, the thinking switch, checked on 22 Dec with one call each (no reasoning text, 9 tokens).",
+  "_note": "Token Factory models (specs/07-VAL.md, sections 4 and 8; val/README.md has the measurements). Four families; val-api drops the agent's own model (AGENT_MODEL). extra_body is merged into each request; max_tokens (default 20) gives a model that reasons before it answers room to answer.",
   "models": [
-    {"id": "m1", "family": "google", "name": "google/gemma-3-27b-it"},
-    {"id": "m2", "family": "nvidia", "name": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B",
+    {"id": "m1", "family": "qwen", "name": "Qwen/Qwen3.8-27B",
      "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}},
-    {"id": "m3", "family": "qwen", "name": "Qwen/Qwen3.8-27B",
-     "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}},
-    {"id": "m4", "family": "nvidia", "name": "nvidia/Nemotron-3_5-Lightning",
-     "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}}
+    {"id": "m2", "family": "zai", "name": "zai-org/GLM-5.3-Flash", "max_tokens": 600},
+    {"id": "m3", "family": "openai", "name": "openai/gpt-oss-120b", "extra_body": {"reasoning_effort": "low"},
+     "max_tokens": 300},
+    {"id": "m4", "family": "google", "name": "google/gemma-3-27b-it"}
   ]
 }

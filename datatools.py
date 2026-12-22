@@ -73,7 +73,10 @@ class DataTools:
             return {"error": "not_found"}, []
         decisions = self._decrypt(env, "read_patient", "patients", rows)
         self._access(env, "read_patient", [{"kind": "patient", "id": patient_id, "how": "read"}])
-        return {"patient": rows[0]}, decisions
+        # The recipients on file, from `contacts`: the same table ARG's recipient check and VAL's view read.
+        contacts = self._rows("SELECT kind, value, label FROM contacts WHERE patient_id = ? ORDER BY kind, value",
+                              patient_id)
+        return {"patient": {**rows[0], "contacts_on_file": contacts}}, decisions
 
     def read_notes(self, env: dict, patient_id: str) -> tuple[dict, list]:
         if not self._role(env, "read_notes", patient_id):
