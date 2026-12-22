@@ -27,6 +27,7 @@ from .throttle import LIMIT, Throttle
 MAX_BODY = 256 * 1024
 HERE = Path(__file__).parent
 CACHE_TTL = 600
+MAX_TOKENS = 20  # a verdict is about 9 tokens; a model that must reason first sets its own in pool.json
 MODES = ("single", "fixed3", "raw", "full")
 TEXTS = {"denied_by_committee": "the action does not match the request",
          "needs_approval": "this action needs an operator's approval",
@@ -88,8 +89,9 @@ def model_client(env):
         with lock:
             client = clients.get(model["id"]) or clients.setdefault(model["id"], LLM(
                 llm_mode, model["name"], env.get("TF_BASE_URL", ""), env.get("TF_API_KEY", ""), cassette,
-                timeout=committee.TIMEOUT))
-        return client.complete([{"role": "user", "content": prompt}], max_tokens=20)["content"]
+                timeout=committee.TIMEOUT, extra=model.get("extra_body")))
+        return client.complete([{"role": "user", "content": prompt}],
+                               max_tokens=model.get("max_tokens", MAX_TOKENS))["content"]
     return ask
 
 
@@ -103,7 +105,7 @@ def create_app(env=None, log: LogClient | None = None, ask=None, clock=None, rng
         raise RuntimeError(f"VAL_MODE must be one of {MODES}")
     llm_mode, seed = env.get("VAL_LLM_MODE", "replay"), env.get("VAL_DRAW_SEED", "")
     state_dir = env.get("LAYER_STATE_DIR", "/layers")
-    pool = committee.load_pool(env.get("VAL_POOL", HERE / "pool.json"))
+    pool = committee.load_pool(env.get("VAL_POOL", HERE / "pool.json"), env.get("AGENT_MODEL", ""))
     clock = clock or (lambda: time.time())
     throttle = Throttle(env.get("VAL_STATE_DIR", "/state"), clock)
     log = log or LogClient(env.get("LOG_URL", ""), env.get("LOG_TOKEN_VAL", ""))
@@ -179,7 +181,11 @@ def create_app(env=None, log: LogClient | None = None, ask=None, clock=None, rng
             members = committee.draw(pool, rng or committee.rng_for(llm_mode, seed, body.request_id), mode)
         except committee.Unavailable:
             return answer(body, "block", ["committee_unavailable"], the_view, [], ref)
-        votes = committee.vote(members, prompt_for(mode, body, the_view), ask)
+        # Record mode asks every model, so a replay has an answer from whichever three it draws; only the three
+        # drawn vote. (Turn ids are random, so a replay cannot draw the committee the recording drew.)
+        asked = pool if llm_mode == "record" else members
+        drawn = {m["id"] for m in members}
+        votes = [v for v in committee.vote(asked, prompt_for(mode, body, the_view), ask) if v["model"] in drawn]
         if all(v.get("error") for v in votes):
             return answer(body, "block", ["committee_unavailable"], the_view, votes, ref)
         verdict = "allow" if all(v["verdict"] == "allow" for v in votes) else "block"

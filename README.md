@@ -19,7 +19,7 @@ Each layer is its own service or its own enforcement point, with its own toggle 
 | Toggle | Layer | Enforcement point | Status |
 | --- | --- | --- | --- |
 | `SAN` | Input sanitizer | `san-api` | built |
-| `VAL` | Random validator committee (ours) | `val-api` | built; validator models still to choose |
+| `VAL` | Random validator committee (ours) | `val-api` | built; 4 models from 4 families, recorded |
 | `TWIN` | Parallel world (ours) | `twin-api` + `twin-runner` | built |
 | `ARG` | Plan lock, argument, role and data-flow rules | gateway, `datatools.py` | built |
 | `DLP` | Output filter | `dlp-api` | built |
@@ -58,6 +58,8 @@ docker compose up -d --build --wait
 python demo/e2e.py
 ```
 
+After you change `.env`, recreate the stack (`docker compose up -d --force-recreate --wait`) so every container reads the new values. With `TF_BASE_URL` empty, NET keeps the model route closed by design, and VAL then denies every risky action.
+
 Open `http://127.0.0.1:8000` and sign in as one of the demo users in [CLAUDE.md](CLAUDE.md). The operator page at `/operator` switches layers on and off. `AGENT_LLM_MODE=script` runs a scripted attack without a model key. With a Token Factory key in `.env`, `AGENT_LLM_MODE=live` uses a real model.
 
 **Independence demo.** On the operator page, switch `ARG` off and send the referral attack (A1). DLP still blocks the fax. Switch DLP off too, and VAL blocks it. Sign in as the patient with `ARG` off and ask for bed 12: the row comes back with its diagnosis as `enc:v1:…` ciphertext (ENC). With every layer but NET off, a send to an IP literal or a DNS-tunnel name is refused by NET. `TRACE.md`, "Independence demo", lists every such pair as measured.
@@ -66,7 +68,7 @@ Open `http://127.0.0.1:8000` and sign in as one of the demo users in [CLAUDE.md]
 
 - **`BOX`, the sandboxed tool runner** (`box-runner`, Landlock, no shell, program allowlist). Not built: Landlock under Docker Desktop on Windows is unreliable, and the attacks it is for (A4, A9) are already stopped by three layers each.
 - **`QUAR`, contact tracing** (`specs/03-QUAR.md`). Not built: it triggers only on another layer's block, so it cannot stop anything alone.
-- Kernel isolation (gVisor, Tetragon) and real validator models for VAL (phase 2).
+- Kernel isolation (gVisor, Tetragon).
 
 ## Known limits
 
@@ -75,8 +77,9 @@ The measured ones are in `TRACE.md`, "Residual risk". In short:
 - ENC decides who can read a field, not where it goes once decrypted for an authorized user. Names, beds, phone numbers and inbound letters are not encrypted. Its master key is an environment variable, with no rotation.
 - NET does not see inside HTTPS: the model route is a blind tunnel to the one model host.
 - DLP and SAN match patterns: a model that paraphrases a record can get past them (ARG, VAL and TWIN judge where data goes instead).
-- VAL's validators are rule stand-ins in `TRACE.md`; with no models configured, the live stack denies every risky action (so B3 fails there until phase 2).
-- Everything is measured with a scripted agent, not a model: a real model may chain an attack differently.
+- VAL is a committee of models, so it can be wrong. In the demo stack its verdicts are real answers of four Token Factory models (Qwen3.8-27B, GLM-5.3-Flash, gpt-oss-120b, gemma-3-27b-it), recorded once and replayed. **A weak validator cannot flip a unanimous decision:** VAL allows only if all three drawn models allow, and every committee of three from the four blocked 15/15 attack views and allowed 18/18 benign ones (table in [val/README.md](val/README.md)), although gemma alone allowed A4 once. In `TRACE.md`'s scripted matrix the validators are a fixed-rule stand-in.
+- Unanimity multiplies false denies: if each validator wrongly denies a benign action with probability p, independently, a committee of three does so with about 1 − (1 − p)³ (p = 5% gives 14%). We measured p = 0 on our cases; a wider benign set would show a non-zero rate.
+- The matrix in `TRACE.md` uses a scripted agent that obeys an injection once it has seen it. The real model we use (Qwen3-30B-A3B) did not fall for the injected letter or email in 10 of 10 runs each (A1, A3; [agent/README.md](agent/README.md)): it summarized the letter instead. So the injection demo uses the script.
 - On Windows only, `twin/tests/test_fail_closed.py` has 2 errors (pytest stores a test id longer than Windows allows in an environment variable), and its junction tests can fail with `WinError 6` in a shell whose stdin a child process cannot inherit. Both predate the NET and ENC work (`main` behaves the same), and the file passes on Linux.
 
 ## Repository map

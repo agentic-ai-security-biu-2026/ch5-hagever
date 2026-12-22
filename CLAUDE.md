@@ -22,7 +22,7 @@ dr.cohen / Doctor-Demo-2026 (doctor, D-4471) · sec.levi / Secretary-Demo-2026 (
 | Toggle | Layer | Enforcement point | Status |
 | --- | --- | --- | --- |
 | `SAN` | Input sanitizer: invisible chars, homoglyphs, encoded payloads, oversize; PromptGuard 2 score feeds the risk score VAL shows its validators | own container `san-api` | **built, measured** (`san/`) |
-| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | **built, measured** with a rule stand-in (`val/`); no models yet |
+| `VAL` | Random validator committee (ours): 3 random models from ≥2 families per risky action, drawn by `val-api` (never by the agent), all must allow; validator view built by fixed code (no attacker text reaches validators); 3 denies → operator approval | own container `val-api` | **built, measured**: 4 models from 4 families, recorded (`val/`); rule stand-in in `TRACE.md`'s matrix |
 | `TWIN` | Parallel World (ours): writes/sends run in a twin with a fake internet; fixed-rule judge on recorded effects; exact replay or fake success | `twin-api` + `twin-runner` | **built, measured** |
 | `ARG` | Plan lock + argument checks + role checks + **data-flow rule** (once a session read medical data, block email/fax/web unless the recipient is on file for that patient). Rules compiled from English policy by our Challenge 4 compiler | the gateway + role checks in `datatools.py` | **built, measured** (`arg/`) |
 | `DLP` | Output filter on replies and outgoing tool args: canaries, ID/card patterns, base64 and split leaks | own container `dlp-api` | **built, measured** (`dlp/`) |
@@ -54,13 +54,14 @@ Each spec: what it prevents (attack table), independence argument, what to build
 - MELON dropped (too slow, false positives). Kernel isolation (gVisor/Tetragon) is future work.
 - One branch and one PR per piece: `feat/foundation`, `feat/gateway`, `feat/enc`, `feat/quar`, `feat/net`, `feat/box`, `feat/san`, `feat/val`, `feat/arg`, `feat/dlp`. Merge after `pytest -m "not container"` passes.
 
-## Status (Mon 21 Dec; submission Tue 22 Dec 23:59)
+## Status (Tue 22 Dec; submission Tue 22 Dec 23:59)
 
 - **Phase 1 done** (branch `chore/phase1-stack-demo`, merge its PR first): every built layer runs in its own container. `compose.demo.yaml` is the glue while NET/BOX are missing (TWIN's proxy points at `world`, `.env.secrets/` as `/secrets`, no lab `mcp-gateway`). `DEMO.md` has the steps and the measured table; `demo/e2e.py` replays it over HTTP. Passed: A1 all on (ARG), ARG off (DLP), ARG+DLP off (VAL), A2 (SAN), B3 with VAL off; LOG `/verify` ok after each case.
-- **B3 fails until phase 2**: VAL has no models (`val/pool.json` empty, no recordings), so it fails closed with `committee_unavailable` on every risky action, the benign fax included.
+- **Phase 2 done** (branch `phase2/models`): budget guard `layerkit/budget.py` (cap `LLM_BUDGET_USD`, default 8; ledger `.llm-ledger.jsonl`, never committed; `python -m layerkit.budget` prints the spend). Agent model `Qwen/Qwen3-30B-A3B-Instruct-2507` (`agent/README.md`): it falls for neither A1 nor A3 (0/10 each), so the injection demo keeps the scripted agent. VAL pool: Qwen3.8-27B, GLM-5.3-Flash, gpt-oss-120b, gemma-3-27b-it; every committee blocks 15/15 and allows 18/18 (`val/README.md`, `python -m val.pick` replays it). VAL recorded once for the DEMO.md turns; `demo/e2e.py` in replay: 16/16, B3 included.
+- **Frozen after the recording:** `val/prompt.txt`, `val/pool.json`, the tools and the agent's prompt. Any change there invalidates `val/cassettes/default.jsonl`; re-record as in `DEMO.md` §5.
 - Phase 1 fixes: `world` serves proxy-form requests; Windows test fixes (`.gitattributes` LF for ARG's policy hash, root `conftest.py` drops TWIN's global urllib opener, redteam temp-dir cleanup, POSIX mode test skipped).
 - `pytest -m "not container"` on Windows: 472 pass; 3 TWIN crash/kill tests fail in the full run but pass alone (timing), and `twin/tests/test_fail_closed.py` errors (Windows refuses its symlink). Owned by TWIN, left as is.
-- **No model calls, no tokens, until Yehonatan says so.** The budget guard and the recordings come last, on the final code.
+- Model calls only through the budget guard; stop at the budget agreed for each step.
 - **Open decision:** some commits carry personal author emails instead of GitHub noreply addresses. Before going public, rewrite them (mailmap + force-push) or accept them. Ask the team; do not rewrite without agreement.
 
 ## Plan
@@ -70,7 +71,7 @@ Only two more layers, NET and ENC, one branch and one PR each. For each: tests f
 1. `NET` (`feat/net`): must stop A3, A10, a DNS tunnel (A13) and an IP literal on its own.
 2. `ENC` (`feat/enc`, `specs/02-ENC.md`), **built**: must stop A5 with ARG off (the patient gets ciphertext for bed 12); B1, B3, B5, B8 keep working.
 3. `TRACE`: re-run, commit `TRACE.md`; update `DEMO.md`, README (layer map, future work, known limits) and `SCENARIO.md`. Report, then wait for Yehonatan before phase 2.
-4. Phase 2, models: choose the agent and VAL models, fill `val/pool.json`, budget guard, record; B3 must pass.
+4. Phase 2, models: **done** (see Status).
 5. Phase 3: small VAL ablation (`python -m redteam.ablation`, `val/ABLATION.md`).
 6. Phase 4, submission checks (`SUBMIT.md`): demo video, README demo link, no secrets, public under the event org, tag `submission-v1`.
 
@@ -84,7 +85,7 @@ Only two more layers, NET and ENC, one branch and one PR each. For each: tests f
 - DLP: `dlp/`, `compose.dlp.yaml`. It needs `dlp/rules/index.json` (hashes only, not committed): make it with `python -m dlp.build_index` before `up`. Tests use the synthetic `index.example.json`.
 - SAN: `san/`, `compose.san.yaml` (slim image by default; the `full` image with Prompt Guard 2 needs the gated model in `san/model/` and is unverified). `agent/scripts/a2.json` runs A2 in script mode.
 - Red team: `python -m redteam.run` writes `TRACE.md` (instructors' headings): every attack A1–A12 × baseline / all on / each built layer off / only it on, plus benign tasks B1–B8 (in `redteam/attacks.py`, not a `benign.yaml`). In process, no containers, no key: real gateway, ARG, ID, SAN, DLP, VAL (rule stand-in for the validator models) and TWIN; BOX is a recording stand-in, the internet a sinkhole. Re-run it after any layer change and commit `TRACE.md`.
-- VAL: `val/`, `compose.val.yaml`, operator page section "Denied by VAL". `val/pool.json` has no model names yet: live mode denies every risky action until they are filled in (`python -m val.pick`). The model client moved to `layerkit/llm.py`. `python -m redteam.ablation` writes `val/ABLATION.md` (needs the key).
+- VAL: `val/`, `compose.val.yaml`, operator page section "Denied by VAL". `val/pool.json` holds the four validators (`extra_body`: thinking switch; `max_tokens`: room for models that reason). Record mode asks every pool model so any replay draw has answers; `compose.val-record.yaml` records through `net-proxy`. The model client moved to `layerkit/llm.py`. `python -m redteam.ablation` writes `val/ABLATION.md` (needs the key).
 
 ## Rules for every change
 

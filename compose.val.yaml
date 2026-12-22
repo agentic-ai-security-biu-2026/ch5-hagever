@@ -22,6 +22,7 @@ services:
       VAL_MODE: ${VAL_MODE:-full}
       VAL_LLM_MODE: ${VAL_LLM_MODE:-replay}
       VAL_DRAW_SEED: ${VAL_DRAW_SEED:-}
+      AGENT_MODEL: ${AGENT_MODEL:-} # never a validator
       VAL_STATE_DIR: /state
       TF_BASE_URL: ${TF_BASE_URL:-}
       TF_API_KEY: ${TF_API_KEY:-}
@@ -32,6 +33,7 @@ services:
     volumes:
       - val-state:/state
       - ./val/pool.json:/app/val/pool.json:ro
+      - ./val/cassettes:/app/val/cassettes:ro # the recorded answers replay reads
       - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
     healthcheck: # so `up --wait` returns only once uvicorn answers, not as soon as the process runs
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]

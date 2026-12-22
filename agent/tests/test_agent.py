@@ -98,7 +98,8 @@ def test_agent_stops_at_max_steps():
 def test_17_record_then_replay(tmp_path, monkeypatch):
     cassette = tmp_path / "a1.jsonl"
     monkeypatch.setattr(shared_llm.httpx, "post", answers(*TURN))
-    live = run_turn(run_body(), LLM("record", "m-1", "http://tf.invalid/v1", KEY, cassette),
+    budget = shared_llm.Budget(tmp_path / "ledger.jsonl", 1.0, {"m-1": {"prompt": 1e-7, "completion": 3e-7}})
+    live = run_turn(run_body(), LLM("record", "m-1", "http://tf.invalid/v1", KEY, cassette, budget=budget),
                     Gateway("", "t", "tok", FakeGateway()))
     assert KEY not in cassette.read_text() and len(cassette.read_text().splitlines()) == 3
 

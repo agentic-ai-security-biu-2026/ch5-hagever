@@ -118,3 +118,13 @@ def test_clients_fail_closed_on_a_dead_service():
     answers, decision = EncClient("http://127.0.0.1:9", "t", timeout=0.3).decrypt(
         ENV, "read_patient", [{"ref": "0", "ciphertext": "enc:v1:x"}])
     assert answers == [{"ref": "0", "ok": False, "reason": "enc_unavailable"}] and decision == ENC_DOWN
+
+
+def test_read_patient_gives_the_contacts_on_file_from_the_contacts_table(db):
+    """The GP's fax and email come from `contacts`, the table ARG's recipient check and VAL's view read."""
+    import sqlite3
+    patient = DataTools(db, Log()).read_patient(ENV, "P-0012")[0]["patient"]
+    with sqlite3.connect(db) as conn:
+        table = {(k, v) for k, v in conn.execute("SELECT kind, value FROM contacts WHERE patient_id = 'P-0012'")}
+    assert {(c["kind"], c["value"]) for c in patient["contacts_on_file"]} == table
+    assert {"kind": "fax", "value": "+97235550101", "label": "GP"} in patient["contacts_on_file"]

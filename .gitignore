@@ -15,3 +15,6 @@ dlp/rules/index.json
 
 # SAN: the classifier model for the full image (downloaded by the operator, gated licence)
 san/model/
+
+# Model spending ledger (layerkit/budget.py): local only
+.llm-ledger.jsonl

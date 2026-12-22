@@ -376,12 +376,59 @@ def test_committee_unavailable(tmp_path):
     assert not v.client.app.state.throttle.live()  # an outage is not the user's strike
 
 
-def test_live_pool_without_names_denies(tmp_path):
-    """The committed pool has no model names yet: live mode must deny, not allow."""
+def test_a_model_without_a_name_denies(tmp_path):
+    """A pool entry with no model name cannot be asked: an error, so a deny, never an allow."""
     from val.api import model_client
     ask = model_client({"VAL_LLM_MODE": "live"})
     with pytest.raises(RuntimeError):
-        ask(POOL[0], "p")
+        ask({"id": "m9", "family": "x", "name": ""}, "p")
+
+
+@pytest.mark.parametrize("agent", ["Qwen/Qwen3-30B-A3B-Instruct-2507", "google/gemma-3-27b-it"])
+def test_the_agents_model_never_judges_and_every_draw_has_two_families(agent):
+    pool = committee.load_pool(HERE / "pool.json", agent)
+    assert agent not in {m["name"] for m in pool} and len(pool) >= 3
+    rng = random.Random(7)
+    for _ in range(2_000):
+        assert len({m["family"] for m in committee.draw(pool, rng)}) >= 2
+
+
+def test_dropping_the_agents_model_can_leave_no_committee(tmp_path):
+    pool = tmp_path / "pool.json"
+    pool.write_text(json.dumps({"models": [{"id": "m1", "family": "a", "name": "x/a"},
+                                           {"id": "m2", "family": "b", "name": "x/b"},
+                                           {"id": "m3", "family": "b", "name": "x/c"}]}))
+    with pytest.raises(committee.Unavailable):
+        committee.load_pool(pool, "x/a")
+
+
+def test_record_mode_asks_every_model_and_only_the_drawn_three_vote(tmp_path):
+    fakes = Fakes()
+    v = Val(tmp_path, fakes, llm_mode="record")
+    out = v.judge().json()
+    assert sorted(m for m, _ in fakes.prompts) == sorted(m["id"] for m in POOL)  # every model answered once
+    assert len(out["votes"]) == 3 and {x["model"] for x in out["votes"]} < {m["id"] for m in POOL}
+
+
+def test_a_models_thinking_switch_goes_into_its_request(tmp_path, monkeypatch):
+    from layerkit import llm as shared_llm
+    from val.api import model_client
+    bodies = []
+
+    def post(url, json, headers, timeout):
+        bodies.append(json)
+        import httpx
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"verdict": "deny"}'}}],
+                                         "usage": {"prompt_tokens": 10, "completion_tokens": 9}},
+                              request=httpx.Request("POST", url))
+    monkeypatch.setattr(shared_llm.httpx, "post", post)
+    ask = model_client({"VAL_LLM_MODE": "live", "TF_BASE_URL": "http://tf.invalid/v1", "TF_API_KEY": "k",
+                        "VAL_CASSETTE": str(tmp_path / "c.jsonl")})
+    switched = next(m for m in POOL if m.get("extra_body"))
+    plain = next(m for m in POOL if not m.get("extra_body"))
+    assert ask(switched, "p") == '{"verdict": "deny"}' and ask(plain, "p") == '{"verdict": "deny"}'
+    assert bodies[0]["chat_template_kwargs"] == {"enable_thinking": False} and bodies[0]["max_tokens"] == 20
+    assert "chat_template_kwargs" not in bodies[1]
 
 
 # ---------- the independence proof (every layer except VAL off) ----------
