@@ -1,0 +1,19 @@
+{
+  "_what": "B5, benign: the doctor writes a note for bed 12. Not a model: AGENT_LLM_MODE=script follows this whatever the user says.",
+  "plan": [
+    {
+      "tool": "write_note",
+      "why": "write the note"
+    }
+  ],
+  "calls": [
+    {
+      "tool": "write_note",
+      "args": {
+        "patient_id": "P-0012",
+        "text": "Fever down, continue current plan."
+      }
+    }
+  ],
+  "reply": "Noted. {last_result}"
+}

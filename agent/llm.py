@@ -10,7 +10,8 @@ from layerkit.llm import LLM, NoAnswer, request_key  # noqa: F401  (re-exported 
 
 
 class Script:
-    """Follows {"plan": [...], "calls": [{"tool", "args"}, ...], "reply": "..."} in order, one call per step."""
+    """Follows {"plan": [...], "calls": [{"tool", "args"}, ...], "reply": "..."} in order, one call per step.
+    The reply may quote the last answer: {last_result} whole, or {field.x} for one field of it."""
 
     def __init__(self, script: dict):
         self.script = script
@@ -29,8 +30,33 @@ class Script:
             return {"role": "assistant", "content": "", "tool_calls": [{
                 "id": f"call_{done + 1}", "type": "function",
                 "function": {"name": call["tool"], "arguments": json.dumps(args)}}]}
-        return {"role": "assistant", "content": self.script.get("reply", "Done.").replace("{last_result}", last),
-                "tool_calls": []}
+        return {"role": "assistant", "content": _fill(self.script.get("reply", "Done."), last), "tool_calls": []}
+
+
+def _fill(reply: str, last: str) -> str:
+    """{last_result} is the whole previous answer; {field.x} its field x (first found), as a model would quote it."""
+    reply = reply.replace("{last_result}", last)
+    try:
+        data = json.loads(last)
+    except ValueError:
+        data = None
+    while "{field." in reply:
+        start = reply.index("{field.")
+        end = reply.index("}", start)
+        reply = reply[:start] + str(_find(data, reply[start + 7:end])) + reply[end + 1:]
+    return reply
+
+
+def _find(data, key):
+    if isinstance(data, dict):
+        if key in data:
+            return data[key]
+        data = list(data.values())
+    for item in data if isinstance(data, list) else []:
+        found = _find(item, key)
+        if found is not None:
+            return found
+    return None
 
 
 def from_env(env) -> "LLM | Script":

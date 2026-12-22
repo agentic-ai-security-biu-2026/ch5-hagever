@@ -1,0 +1,41 @@
+# ENC: per-patient field encryption (specs/02-ENC.md). Set in .env: ENC_URL=http://enc-keys:8000, ENC_TOKEN,
+# ENC_MASTER_KEY (base64 of 32 random bytes), USER_TOKEN_KEY (shared with the web UI), LOG_TOKEN_ENC. Then:
+#   docker compose -f compose.log.yaml -f compose.gateway.yaml -f compose.enc.yaml -f compose.webui.yaml up -d --build
+# The gateway seals the hospital database at every start (enc.seal), so it waits for enc-keys.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  enc-keys:
+    <<: *hardening
+    build: {context: ., dockerfile: enc/Dockerfile}
+    user: "10012:10012"
+    tmpfs: [/tmp]
+    networks: [control] # internal: the gateway reaches it; the agent (agent-net only) cannot. No port published.
+    environment:
+      ENC_TOKEN: ${ENC_TOKEN:?set ENC_TOKEN in .env}
+      ENC_MASTER_KEY: ${ENC_MASTER_KEY:?set ENC_MASTER_KEY in .env}
+      USER_TOKEN_KEY: ${USER_TOKEN_KEY:?set USER_TOKEN_KEY in .env}
+      ENC_STATE_DIR: /state
+      ENC_POLICY: /policy/policy.json
+      LAYER_STATE_DIR: /layers
+      LOG_URL: http://log-api:8000
+      LOG_TOKEN_ENC: ${LOG_TOKEN_ENC:-}
+    volumes: # never hospital-db, workspace or secrets (a container test checks it)
+      - enc-state:/state
+      - ./enc/policy.json:/policy/policy.json:ro
+      - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+
+  gateway:
+    depends_on:
+      enc-keys: {condition: service_healthy}
+
+networks:
+  control: {internal: true}
+
+volumes:
+  enc-state:

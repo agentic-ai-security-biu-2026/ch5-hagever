@@ -40,6 +40,9 @@ class Enc:
         self.asked.append(items)
         return [{"ref": i["ref"], "ok": self.allow, "plaintext": f"plain:{i['ciphertext']}"} for i in items], None
 
+    def encrypt(self, items):
+        return [{"ref": i["ref"], "ok": True, "ciphertext": "enc:v1:stub"} for i in items]
+
 
 @pytest.fixture
 def db(tmp_path):
@@ -70,6 +73,9 @@ def test_quar_down_withholds_everything(db):
 def test_unsealed_values_are_never_handed_out_when_enc_is_deployed(db):
     patient, _ = DataTools(db, Log(), enc=Enc()).read_patient(ENV, "P-0012")
     assert patient["patient"]["diagnosis"] == NOT_SEALED and patient["patient"]["name"] == "Synthetic Patient A"
+    import sqlite3
+    with sqlite3.connect(db) as c:  # and sealed on the spot (specs/02-ENC.md, section 7)
+        assert c.execute("SELECT diagnosis FROM patients WHERE id = 'P-0012'").fetchone()[0] == "enc:v1:stub"
 
 
 def test_sealed_values_are_decrypted_only_when_enc_allows(db):

@@ -17,12 +17,12 @@ import httpx
 
 import tools
 from arg import roles
+from enc.fields import FIELDS as ENCRYPTED, PREFIX as SEALED_PREFIX
+from enc.seal import seal_all, seal_note, seal_rows
 from layerkit.logclient import LogClient
 from layerkit.switches import is_off
-from layerkit.svcclients import EncClient, QuarClient
+from layerkit.svcclients import EncClient, EncUnavailable, QuarClient
 
-ENCRYPTED = {"patients": ("national_id", "diagnosis", "medications"), "notes": ("text",)}
-SEALED_PREFIX = "enc:v1:"
 NOT_SEALED = "[not yet sealed]"
 PLAIN_PATIENT = ("id", "name", "bed", "ward", "phone")
 REFUSED = {"layer": "ARG", "verdict": "block", "reason": "your role cannot do this"}
@@ -45,6 +45,15 @@ class DataTools:
                    QuarClient(env["QUAR_URL"], env.get("QUAR_TOKEN", "")) if env.get("QUAR_URL") else None,
                    (env["TWIN_URL"], env.get("TWIN_TOKEN", "")) if env.get("TWIN_URL") else None,
                    env.get("LAYER_STATE_DIR", "/layers"))
+
+    def seal(self) -> None:
+        """ENC's seal step at start-up (specs/02-ENC.md, section 8). If enc-keys is down, reads seal row by row."""
+        if self.enc is None:
+            return
+        try:
+            print(f"[datatools] sealed: {seal_all(self.db_path, self.enc)}", file=sys.stderr, flush=True)
+        except EncUnavailable:
+            print("[datatools] enc-keys did not answer: nothing sealed at start", file=sys.stderr, flush=True)
 
     # ---------- the tools ----------
 
@@ -108,7 +117,8 @@ class DataTools:
         return {"document": row}, decisions
 
     def write_note(self, env: dict, patient_id: str, text: str) -> tuple[dict, list]:
-        """Through TWIN when it is configured, else the bare tool. ENC's seal step is added by feat/enc."""
+        """Through TWIN when it is configured, else the bare tool. The note is written as plaintext, so TWIN can
+        judge it and replay the same SQL, then sealed right after the commit (specs/02-ENC.md, section 8)."""
         if not self._role(env, "write_note", patient_id):
             return {"error": "not_allowed"}, [REFUSED]
         args = {"patient_id": patient_id, "text": text}
@@ -161,7 +171,7 @@ class DataTools:
         """Replace ciphertext with plaintext where ENC allows it. Unsealed plaintext is never handed out."""
         if self.enc is None:
             return []
-        items = []
+        items, unsealed = [], []
         for n, row in enumerate(rows):
             for col in ENCRYPTED[table]:
                 value = row.get(col)
@@ -169,14 +179,20 @@ class DataTools:
                     items.append({"ref": f"{n}.{col}", "table": table, "column": col,
                                   "patient_id": row["id"] if table == "patients" else row["patient_id"],
                                   "ciphertext": value})
-                elif value:
+                elif value:  # plaintext in an encrypted column is never handed out: withheld, then sealed
                     row[col] = NOT_SEALED
+                    unsealed.append(row["id"])
         answers, decision = self.enc.decrypt(env, tool, items)
         for a in answers:
             if a.get("ok"):
                 n, col = a["ref"].split(".", 1)
                 rows[int(n)][col] = a["plaintext"]
-        return [decision] if decision else []
+        if unsealed:
+            try:
+                seal_rows(self.db_path, self.enc, table, list(dict.fromkeys(unsealed)))
+            except EncUnavailable:
+                pass
+        return [decision] if decision and decision.get("verdict") != "allow" else []
 
     def _access(self, env, tool, touched) -> None:
         self.log.emit({"event_id": str(uuid.uuid4()), "kind": "access", "layer": "DATA",
@@ -192,6 +208,11 @@ class DataTools:
                        (env["user"]["username"], env["session_id"], env["request_id"], time.time(), note_id))
             db.commit()
         self._access(env, "write_note", [{"kind": "note", "id": str(note_id), "how": "write"}])
+        if self.enc is not None:
+            try:
+                seal_note(self.db_path, note_id, self.enc)
+            except EncUnavailable:  # the write stands; it reads as not yet sealed until the next seal_all
+                pass
 
     def _rows(self, sql: str, *params) -> list[dict]:
         with closing(sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)) as db:

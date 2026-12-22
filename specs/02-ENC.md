@@ -40,7 +40,7 @@ enc/
   TRACE-ENC.md
   tests/
 layerkit/
-  encclient.py      # what datatools.py imports
+  svcclients.py     # EncClient, what datatools.py imports (as built: beside QuarClient, not encclient.py)
   usertoken.py      # from the shared contract
 compose.enc.yaml
 ```
@@ -205,6 +205,7 @@ def seal_note(db_path: str, note_id: int, enc: EncClient) -> bool
 - For each encrypted column, select rows whose value is not `NULL`, not empty and does not start with `enc:v1:`; encrypt; write back with a compare-and-set: `UPDATE … SET col = ? WHERE rowid = ? AND col = ?` (the old plaintext as the last parameter), so a concurrent change is never overwritten.
 - The patient ID for the associated data is `patients.id` for the `patients` table and `notes.patient_id` for `notes`.
 - Running it twice changes nothing the second time.
+- *As built:* the sealing connection sets `PRAGMA secure_delete = ON`, and `seal_all` ends with a `VACUUM` when it sealed anything. Without them, the old plaintext stays in the file's free pages and test 1 fails.
 - `python -m enc.seal` runs `seal_all` and prints the counts. Run it once after `layerkit/seed.py`, and at every start of the gateway.
 
 **New notes.** `tools.write_note` inserts plaintext, and it must: `TWIN` judges the note's text in the twin and then replays the same SQL, checking the result row by row (`Committer._transaction` in `twin/commit.py`). Encrypting inside the tool or during the commit would break that check. So `datatools.write_note` seals **after** the write is committed: it calls `seal_note` on the returned `note_id` right away. If sealing fails, the write still stands, the note reads as `"[not yet sealed]"`, and the next `seal_all` picks it up.
@@ -214,7 +215,7 @@ This leaves a short window, normally milliseconds, in which a new note is plaint
 ## 9. Changes outside `enc/`
 
 1. **Web UI**: sign and send `user_token` (shared contract, section 4).
-2. **`TWIN` configuration, no code change.** `twin/rules/rules.json` reads the planted patient's `national_id` and `phone` from the database as canary values. After sealing, `national_id` is ciphertext and would never match. Change `db_canaries.columns` to `["phone"]`, and add the planted national ID (`900000017`, synthetic) as a line in `twin/rules/honeytokens.txt`. Agree this with the owner of `TWIN` before merging; `twin/tests` must still pass.
+2. **`TWIN` configuration, no code change.** `twin/rules/rules.json` reads the planted patient's `national_id` and `phone` from the database as canary values. After sealing, `national_id` is ciphertext and would never match. Add the planted national ID (`900000017`, synthetic) as a line in `twin/rules/honeytokens.txt` (and in NET's copy, `net/rules/honeytokens.txt`). *As built:* `db_canaries.columns` keeps `national_id`, because `twin/tests` use it on their own unsealed database and fail without it; a sealed value there matches nothing.
 3. **`twin/tests/testkit.py`** keeps its own two-table seed for `TWIN`'s tests. Do not point those tests at the sealed database.
 
 ## 10. The `ENC` switch

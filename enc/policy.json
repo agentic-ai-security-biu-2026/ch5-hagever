@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "fields": {
+    "patients": ["national_id", "diagnosis", "medications"],
+    "notes": ["text"]
+  },
+  "roles": {
+    "doctor": {"scope": "assigned"},
+    "patient": {"scope": "self"},
+    "secretary": {"scope": "none"},
+    "manager": {"scope": "none"}
+  },
+  "assignments": {"D-4471": ["P-0012", "P-88310"]},
+  "canary_patients": ["P-9001"],
+  "max_patients_per_session": 20
+}

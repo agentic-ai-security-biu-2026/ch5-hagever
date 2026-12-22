@@ -33,6 +33,13 @@ services:
       - val-state:/state
       - ./val/pool.json:/app/val/pool.json:ro
       - ${LAYER_STATE_DIR:-./webui/data/state}:/layers:ro
+    healthcheck: # so `up --wait` returns only once uvicorn answers, not as soon as the process runs
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
 
 networks:
   control: {internal: true}

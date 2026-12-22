@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10014 -M gatewa
 COPY tools.py datatools.py ./
 COPY layerkit/__init__.py layerkit/logclient.py layerkit/switches.py layerkit/svcclients.py layerkit/seed.py \
      layerkit/schema.sql layerkit/
+COPY enc/__init__.py enc/fields.py enc/seal.py enc/
 COPY arg/__init__.py arg/check.py arg/flow.py arg/load.py arg/normalize.py arg/roles.py arg/policy.json arg/
 COPY gateway/__init__.py gateway/api.py gateway/clients.py gateway/pipeline.py gateway/toolspec.py gateway/turns.py \
      gateway/

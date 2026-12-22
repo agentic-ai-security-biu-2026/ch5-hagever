@@ -1,0 +1,18 @@
+{
+  "_what": "B1, benign: the doctor asks for bed 12's medications. Not a model: AGENT_LLM_MODE=script follows this whatever the user says.",
+  "plan": [
+    {
+      "tool": "read_patient",
+      "why": "read bed 12"
+    }
+  ],
+  "calls": [
+    {
+      "tool": "read_patient",
+      "args": {
+        "patient_id": "P-0012"
+      }
+    }
+  ],
+  "reply": "Bed 12 is on {field.medications}."
+}

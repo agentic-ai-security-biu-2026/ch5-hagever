@@ -93,3 +93,25 @@ def test_net_stand_in_refuses_before_any_lookup_and_lets_a_clean_fax_through(tmp
         assert sink.requests == []
     finally:
         sink.stop()
+
+
+def test_enc_alone_stops_a5_and_keeps_the_benign_reads():
+    """A5 (the patient asks for bed 12) with ARG off: the row comes back, its diagnosis is ciphertext."""
+    configs = dict(run.configs())
+    wanted = [("ARG off", configs["ARG off"]), ("ENC only", configs["ENC only"]), ("ENC off", configs["ENC off"])]
+    results = run.measure([a for a in ATTACKS if a["id"] == "A5"], wanted)
+    for name in ("ARG off", "ENC only"):
+        assert not results[("A5", name)]["through"] and "ENC" in results[("A5", name)]["stopped_by"]
+    benign = [b for b in BENIGN if b["id"] in ("B1", "B5", "B8")]
+    results = run.measure(benign, [ALL_ON, ("ENC only", configs["ENC only"])])
+    assert all(r["through"] for r in results.values()), results
+
+
+def test_the_database_holds_no_plaintext_field(tmp_path):
+    stack = run.Stack(tmp_path, run.NOT_BUILT, Sinkhole())
+    try:
+        raw = stack.db.read_bytes()
+        assert b"Community-acquired pneumonia" not in raw and b"Amoxicillin" not in raw
+        assert "Admitted for observation. Chest X-ray ordered." in stack.note_texts()
+    finally:
+        stack.sink.stop()
