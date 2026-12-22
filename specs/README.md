@@ -7,7 +7,7 @@ Each file is meant to be handed to Claude Code as the full brief for one piece. 
 | `00-shared-contract.md` | What every layer shares: conventions, the `control` network, layer switches, the request envelope and `user_token`, the database schema, the reference read tools in `datatools.py` | written |
 | `01-LOG.md` | Tamper-evident audit log. Foundation, not a counted layer. Build first | written |
 | `02-ENC.md` | Per-patient field encryption and the key service | written |
-| `03-QUAR.md` | Contact tracing and quarantine. Needs `LOG` | written |
+| `03-QUAR.md` | Contact tracing and quarantine. Needs `LOG` | written; **not built** (future work) |
 | `04-NET.md` | Egress proxy (the NET part of the NET and BOX PDF; BOX is future work) | written, built |
 | `05-gateway-agent.md` | The agent loop, the gateway pipeline, `ID`, tool routing, the mock outside world (`world/`), the attack catalogue A1–A12 and the benign suite | written |
 | `06-SAN.md` | Input sanitizer, own container `san-api` | written |

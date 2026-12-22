@@ -1,5 +1,8 @@
 # `QUAR`: contact tracing and quarantine
 
+> **Status: not built** (future work, see [README.md](../README.md)). It triggers only on another layer's block, so it
+> cannot stop anything alone. This spec is the design.
+
 Read `00-shared-contract.md` and `01-LOG.md` first. `QUAR` cannot be built or tested without `LOG` and `datatools.py`.
 
 ## 1. What it prevents

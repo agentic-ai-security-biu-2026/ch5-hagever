@@ -2,6 +2,9 @@
 
 Dec 14, 2026 · @oren chakon
 
+> **Note (22 Dec 2026):** this is the original plan from 14 Dec. `BOX` and `QUAR` were not built (future work).
+> What was built and measured is in [README.md](README.md) and [TRACE.md](TRACE.md).
+
 ## What the task requires
 
 We score only if `ch5-hagever` is public under the event org by 22 Dec 2026, 23:59, with at least 5 independent layers and a live independence demo. Challenge 5 carries the highest weight in the overall ranking (×1.75).
